@@ -1,0 +1,91 @@
+# Interactive Scientific GUI — Task 07A
+
+![Verified synthetic Tunnelome Workbench interface](assets/07A_workbench_synthetic.png)
+
+Additional delivery evidence: [synthetic provenance screenshot](assets/07A_provenance_synthetic.png), [complete browser audit](evidence/07A_browser_results.json), and [complete Python test logs](evidence/07A_python_tests.txt). The genuine CYP3A4 interface screenshot is retained in the authorized Drive Task 07A report rather than committed with source assets.
+
+## Requirements and local launch
+
+- Python 3.11 or newer.
+- A current WebGL-capable browser (Chromium is used by the automated audit).
+- No Node.js, npm, Python runtime dependency, CDN, or internet connection is required after checkout. Mol* 4.18.0 and Plotly.js 2.35.3 are vendored with their MIT licenses.
+
+From the repository root:
+
+```bash
+python3 -m tunnelome_gui --host 127.0.0.1 --port 8000
+```
+
+Open **http://127.0.0.1:8000/**. Add `--open-browser` to request automatic browser opening. Stop with `Ctrl+C`. The server accepts only `127.0.0.1` or `localhost`; it does not expose genuine data on a network interface or upload datasets.
+
+The original, non-biological **Synthetic benchmark (9SY1/9SY2)** loads by default and is fully self-contained.
+
+## Authorized local CYP3A4 data
+
+Genuine structures, MOLE/OverProt/MapSci outputs, manifests, and derived comparative files are not committed. Configure an extracted, verified Task 06 package as described in [EXTERNAL_FIXTURES.md](EXTERNAL_FIXTURES.md), then run:
+
+```bash
+python3 -m tunnelome_gui \
+  --cyp3a4-root /tmp/tunnelome_external_fixtures \
+  --port 8000
+```
+
+Alternatively set `TUNNELOME_EXTERNAL_FIXTURES_DIR` to the same root. Select **CYP3A4 comparative ensemble** and choose **Load dataset**. The application invokes the unchanged validated ensemble/comparative core, verifies comparative schema 1.1, member identity, shared alignment reference, final aligned-structure path/size/SHA256, and finite matrix values before creating the scene. A rejected load shows an actionable error and never substitutes partial or different data.
+
+## Workbench controls
+
+| Control | Behavior |
+|---|---|
+| Tunnel row/name | Selects the tunnel in the explorer, metrics table, radius plot, heatmap, and 3D scene. |
+| Eye button / Hide all | Independently controls each tunnel's centerline, bottleneck marker, and radius traces; Show all restores them. |
+| Aligned structures | Shows/hides final aligned molecular structures. |
+| Tunnel centerlines | Shows/hides all centerlines without changing tunnel selection. |
+| Bottleneck markers | Shows/hides configured bottleneck markers. |
+| Reset camera / Focus selected | Fits the complete scene or the selected centerline; focusing a hidden tunnel gives guidance. |
+| Metrics headers | Sorts numerically or lexically; a second click reverses direction. |
+| Radius trace/diamond | Selects a tunnel and identifies the exported point/bottleneck. |
+| Heatmap cell | Shows the symmetric Hausdorff distance and tolerance coverage, and selects the column tunnel. |
+| Mol* atom/centerline click | Selects the associated tunnel in all analytical views. |
+| Scientific provenance | Shows member identity, frame/reference, transform direction, association/QC, relative source paths, and full SHA256 records. |
+
+Aligned superposition is enforced. The GUI does not apply a new transformation or offer a raw/aligned coordinate mix.
+
+## Scientific annotations and rendering boundary
+
+| Quantity | Unit / interpretation |
+|---|---|
+| Raw and aligned Cartesian coordinates, geometric arc length, centerline length | ångström (Å) |
+| Pairwise symmetric vertex-Hausdorff centerline distance and absolute tolerance | ångström (Å) |
+| Stored MOLE distance, omit-start, radius, bottleneck radius, radius statistics | **unverified source units**, preserved verbatim |
+| Relative tolerance | dimensionless; nonzero scaling remains caveated by the core contract |
+
+Centerlines and single-point bottleneck markers are transported to Mol* as standard PDB records with 0.001 Å fixed-column coordinate precision. This is explicitly a **visualization transport**, not a conversion or modification of the comparative export. Plots, tables, provenance, and numerical tests retain the full exported JSON values. Browser tests extract actual Mol* coordinates and require agreement within 0.00050001 Å, while independently recomputed scientific values must agree within `1e-12`.
+
+**Geometric similarity is not biological equivalence.** The viewer performs no tunnel detection, alignment, profile resampling, clustering, consensus inference, statistical inference, or unit conversion.
+
+## Validation
+
+Preserve and run the complete standard-library suite:
+
+```bash
+python3 -m unittest discover -s tests -v
+
+TUNNELOME_EXTERNAL_FIXTURES_DIR=/tmp/tunnelome_external_fixtures \
+  python3 -m unittest discover -s tests -v
+```
+
+The optional real-browser audit requires Playwright only in a separate test environment:
+
+```bash
+python3 -m venv /tmp/tunnelome-gui-test
+/tmp/tunnelome-gui-test/bin/pip install playwright==1.66.1
+/tmp/tunnelome-gui-test/bin/playwright install chromium
+
+/tmp/tunnelome-gui-test/bin/python tests/browser_gui.py \
+  --cyp3a4-root /tmp/tunnelome_external_fixtures \
+  --output-dir /tmp/tunnelome07_evidence
+```
+
+Omit `--cyp3a4-root` for a self-contained synthetic run, including the unconfigured-genuine error path. The audit starts its own loopback server, exercises actual controls, independently recomputes core metrics, compares exact Plotly arrays, extracts Mol* coordinates, and writes `07A_browser_results.json` plus real interface screenshots. Failures retain `07A_failure.png` and a traceback. Browser dependencies are test-only and are not application runtime requirements.
+
+Task 07B packaging/download distribution is intentionally outside this demonstrator's scope.

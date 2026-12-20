@@ -1,0 +1,225 @@
+Tunnelome Workbench Task 07A — Python test evidence
+Baseline: v0.1.0-alpha.1 / 46e5c59150219d4101332356ac1ce70f873b268a
+Branch: task/07a-interactive-gui
+
+=== SELF-CONTAINED: env -u TUNNELOME_EXTERNAL_FIXTURES_DIR python3 -m unittest discover -s tests -v ===
+test_cross_entry_reuse_of_run_evidence_is_rejected (test_association.AssociationRejectionTests.test_cross_entry_reuse_of_run_evidence_is_rejected) ... skipped 'External genuine CYP3A4 fixtures not configured; set TUNNELOME_EXTERNAL_FIXTURES_DIR to an authorized fixture root (see docs/EXTERNAL_FIXTURES.md)'
+test_curated_attested_policy_labels_unverified_association (test_association.AssociationRejectionTests.test_curated_attested_policy_labels_unverified_association) ... skipped 'External genuine CYP3A4 fixtures not configured; set TUNNELOME_EXTERNAL_FIXTURES_DIR to an authorized fixture root (see docs/EXTERNAL_FIXTURES.md)'
+test_five_member_profile_swap_is_rejected_as_cross_entry_reuse (test_association.AssociationRejectionTests.test_five_member_profile_swap_is_rejected_as_cross_entry_reuse) ... skipped 'External genuine CYP3A4 fixtures not configured; set TUNNELOME_EXTERNAL_FIXTURES_DIR to an authorized fixture root (see docs/EXTERNAL_FIXTURES.md)'
+test_misleading_filenames_with_foreign_run_evidence_are_rejected (test_association.AssociationRejectionTests.test_misleading_filenames_with_foreign_run_evidence_are_rejected) ... skipped 'External genuine CYP3A4 fixtures not configured; set TUNNELOME_EXTERNAL_FIXTURES_DIR to an authorized fixture root (see docs/EXTERNAL_FIXTURES.md)'
+test_missing_association_evidence_is_explicitly_rejected (test_association.AssociationRejectionTests.test_missing_association_evidence_is_explicitly_rejected) ... skipped 'External genuine CYP3A4 fixtures not configured; set TUNNELOME_EXTERNAL_FIXTURES_DIR to an authorized fixture root (see docs/EXTERNAL_FIXTURES.md)'
+test_reproduced_f1_profile_swap_is_rejected_with_valid_hash (test_association.AssociationRejectionTests.test_reproduced_f1_profile_swap_is_rejected_with_valid_hash) ... skipped 'External genuine CYP3A4 fixtures not configured; set TUNNELOME_EXTERNAL_FIXTURES_DIR to an authorized fixture root (see docs/EXTERNAL_FIXTURES.md)'
+test_unbindable_run_evidence_is_rejected_as_unverifiable (test_association.AssociationRejectionTests.test_unbindable_run_evidence_is_rejected_as_unverifiable) ... skipped 'External genuine CYP3A4 fixtures not configured; set TUNNELOME_EXTERNAL_FIXTURES_DIR to an authorized fixture root (see docs/EXTERNAL_FIXTURES.md)'
+test_cross_member_reference_qc_failure_rejects_ensemble (test_association.AssociationVerificationAndReferenceQCTests.test_cross_member_reference_qc_failure_rejects_ensemble) ... skipped 'External genuine CYP3A4 fixtures not configured; set TUNNELOME_EXTERNAL_FIXTURES_DIR to an authorized fixture root (see docs/EXTERNAL_FIXTURES.md)'
+test_cross_member_reference_qc_matches_direct_no_fit_ca_rmsd (test_association.AssociationVerificationAndReferenceQCTests.test_cross_member_reference_qc_matches_direct_no_fit_ca_rmsd) ... skipped 'External genuine CYP3A4 fixtures not configured; set TUNNELOME_EXTERNAL_FIXTURES_DIR to an authorized fixture root (see docs/EXTERNAL_FIXTURES.md)'
+test_genuine_members_are_independently_verified (test_association.AssociationVerificationAndReferenceQCTests.test_genuine_members_are_independently_verified) ... skipped 'External genuine CYP3A4 fixtures not configured; set TUNNELOME_EXTERNAL_FIXTURES_DIR to an authorized fixture root (see docs/EXTERNAL_FIXTURES.md)'
+test_import_analysis_qc_and_equivalence_json (test_cli.CLITests.test_import_analysis_qc_and_equivalence_json) ... ok
+test_invalid_input_returns_nonzero_and_stderr (test_cli.CLITests.test_invalid_input_returns_nonzero_and_stderr) ... ok
+test_inverse_on_raw_profile_is_rejected (test_cli.CLITests.test_inverse_on_raw_profile_is_rejected) ... ok
+test_overprot_transform_reports_provenance_and_invariants (test_cli.CLITests.test_overprot_transform_reports_provenance_and_invariants) ... ok
+test_overprot_transform_requires_reference_id (test_cli.CLITests.test_overprot_transform_requires_reference_id) ... ok
+test_overprot_transform_with_compare_to_is_rejected (test_cli.CLITests.test_overprot_transform_with_compare_to_is_rejected) ... ok
+test_transform_only_options_without_transform_are_rejected (test_cli.CLITests.test_transform_only_options_without_transform_are_rejected) ... ok
+test_curated_attested_status_and_warnings_are_exported (test_comparative.AssociationAndRejectionTests.test_curated_attested_status_and_warnings_are_exported) ... skipped 'External genuine CYP3A4 fixtures not configured; set TUNNELOME_EXTERNAL_FIXTURES_DIR to an authorized fixture root (see docs/EXTERNAL_FIXTURES.md)'
+test_rejected_ensemble_is_not_silently_compared (test_comparative.AssociationAndRejectionTests.test_rejected_ensemble_is_not_silently_compared) ... skipped 'External genuine CYP3A4 fixtures not configured; set TUNNELOME_EXTERNAL_FIXTURES_DIR to an authorized fixture root (see docs/EXTERNAL_FIXTURES.md)'
+test_cli_exports_summary_and_files (test_comparative.ComparativeCliTests.test_cli_exports_summary_and_files) ... skipped 'External genuine CYP3A4 fixtures not configured; set TUNNELOME_EXTERNAL_FIXTURES_DIR to an authorized fixture root (see docs/EXTERNAL_FIXTURES.md)'
+test_cli_rejects_invalid_tolerance (test_comparative.ComparativeCliTests.test_cli_rejects_invalid_tolerance) ... skipped 'External genuine CYP3A4 fixtures not configured; set TUNNELOME_EXTERNAL_FIXTURES_DIR to an authorized fixture root (see docs/EXTERNAL_FIXTURES.md)'
+test_csv_documents_are_deterministic_and_complete (test_comparative.GenuineComparativeTests.test_csv_documents_are_deterministic_and_complete) ... skipped 'External genuine CYP3A4 fixtures not configured; set TUNNELOME_EXTERNAL_FIXTURES_DIR to an authorized fixture root (see docs/EXTERNAL_FIXTURES.md)'
+test_explicit_tolerance_changes_equivalence_matrix (test_comparative.GenuineComparativeTests.test_explicit_tolerance_changes_equivalence_matrix) ... skipped 'External genuine CYP3A4 fixtures not configured; set TUNNELOME_EXTERNAL_FIXTURES_DIR to an authorized fixture root (see docs/EXTERNAL_FIXTURES.md)'
+test_pairwise_similarity_is_symmetric_and_pinned (test_comparative.GenuineComparativeTests.test_pairwise_similarity_is_symmetric_and_pinned) ... skipped 'External genuine CYP3A4 fixtures not configured; set TUNNELOME_EXTERNAL_FIXTURES_DIR to an authorized fixture root (see docs/EXTERNAL_FIXTURES.md)'
+test_per_tunnel_metrics_and_bottlenecks_are_pinned (test_comparative.GenuineComparativeTests.test_per_tunnel_metrics_and_bottlenecks_are_pinned) ... skipped 'External genuine CYP3A4 fixtures not configured; set TUNNELOME_EXTERNAL_FIXTURES_DIR to an authorized fixture root (see docs/EXTERNAL_FIXTURES.md)'
+test_profiles_preserve_order_coordinates_distances_and_radii (test_comparative.GenuineComparativeTests.test_profiles_preserve_order_coordinates_distances_and_radii) ... skipped 'External genuine CYP3A4 fixtures not configured; set TUNNELOME_EXTERNAL_FIXTURES_DIR to an authorized fixture root (see docs/EXTERNAL_FIXTURES.md)'
+test_unit_label_metadata_distinguishes_angstrom_source_units_and_dimensionless (test_comparative.GenuineComparativeTests.test_unit_label_metadata_distinguishes_angstrom_source_units_and_dimensionless) ... skipped 'External genuine CYP3A4 fixtures not configured; set TUNNELOME_EXTERNAL_FIXTURES_DIR to an authorized fixture root (see docs/EXTERNAL_FIXTURES.md)'
+test_written_outputs_are_byte_reproducible (test_comparative.GenuineComparativeTests.test_written_outputs_are_byte_reproducible) ... skipped 'External genuine CYP3A4 fixtures not configured; set TUNNELOME_EXTERNAL_FIXTURES_DIR to an authorized fixture root (see docs/EXTERNAL_FIXTURES.md)'
+test_geometric_arc_length_is_independent_of_stored_distance (test_comparative.SyntheticGeometryTests.test_geometric_arc_length_is_independent_of_stored_distance) ... ok
+test_radius_statistics_use_parsed_values_unmodified (test_comparative.SyntheticGeometryTests.test_radius_statistics_use_parsed_values_unmodified) ... ok
+test_single_point_profile_has_zero_length (test_comparative.SyntheticGeometryTests.test_single_point_profile_has_zero_length) ... ok
+test_default_includes_all_points (test_core.BottleneckTests.test_default_includes_all_points) ... ok
+test_empty_eligible_set_and_negative_omission_are_errors (test_core.BottleneckTests.test_empty_eligible_set_and_negative_omission_are_errors) ... ok
+test_inclusive_and_exclusive_boundaries_are_distinct (test_core.BottleneckTests.test_inclusive_and_exclusive_boundaries_are_distinct) ... ok
+test_absolute_tolerance_boundary_and_symmetry (test_core.EquivalenceTests.test_absolute_tolerance_boundary_and_symmetry) ... ok
+test_extra_outlier_fails_reverse_coverage (test_core.EquivalenceTests.test_extra_outlier_fails_reverse_coverage) ... ok
+test_negative_tolerance_is_an_error (test_core.EquivalenceTests.test_negative_tolerance_is_an_error) ... ok
+test_relative_tolerance_uses_documented_profile_scale (test_core.EquivalenceTests.test_relative_tolerance_uses_documented_profile_scale) ... ok
+test_compact_layout_requires_explicit_experimental_opt_in (test_core.ParsingTests.test_compact_layout_requires_explicit_experimental_opt_in) ... ok
+test_malformed_record_reports_line_number (test_core.ParsingTests.test_malformed_record_reports_line_number) ... ok
+test_no_profile_records_is_an_error (test_core.ParsingTests.test_no_profile_records_is_an_error) ... ok
+test_nonfinite_value_is_rejected (test_core.ParsingTests.test_nonfinite_value_is_rejected) ... ok
+test_standard_parse_preserves_original_values_and_order (test_core.ParsingTests.test_standard_parse_preserves_original_values_and_order) ... ok
+test_truncated_explicit_compact_record_is_rejected (test_core.ParsingTests.test_truncated_explicit_compact_record_is_rejected) ... ok
+test_truncated_standard_radius_is_rejected_without_fallback (test_core.ParsingTests.test_truncated_standard_radius_is_rejected_without_fallback) ... ok
+test_exact_duplicate_consecutive_point_is_not_silent (test_core.QCTests.test_exact_duplicate_consecutive_point_is_not_silent) ... ok
+test_scaled_stored_distance_is_not_silent (test_core.QCTests.test_scaled_stored_distance_is_not_silent) ... ok
+test_warnings_and_json_shape (test_core.QCTests.test_warnings_and_json_shape) ... ok
+test_zero_length_segment_with_advancing_distance_is_not_silent (test_core.QCTests.test_zero_length_segment_with_advancing_distance_is_not_silent) ... ok
+test_1tqn_profile_characterization (test_core.ReferenceCYP3A4Tests.test_1tqn_profile_characterization) ... skipped 'External genuine CYP3A4 fixtures not configured; set TUNNELOME_EXTERNAL_FIXTURES_DIR to an authorized fixture root (see docs/EXTERNAL_FIXTURES.md)'
+test_domain_absent_from_common_alignment_matrix_is_rejected (test_ensemble.EnsembleRejectionTests.test_domain_absent_from_common_alignment_matrix_is_rejected) ... skipped 'External genuine CYP3A4 fixtures not configured; set TUNNELOME_EXTERNAL_FIXTURES_DIR to an authorized fixture root (see docs/EXTERNAL_FIXTURES.md)'
+test_duplicate_member_id_is_rejected (test_ensemble.EnsembleRejectionTests.test_duplicate_member_id_is_rejected) ... skipped 'External genuine CYP3A4 fixtures not configured; set TUNNELOME_EXTERNAL_FIXTURES_DIR to an authorized fixture root (see docs/EXTERNAL_FIXTURES.md)'
+test_duplicate_structure_domain_tunnel_identity_is_rejected (test_ensemble.EnsembleRejectionTests.test_duplicate_structure_domain_tunnel_identity_is_rejected) ... skipped 'External genuine CYP3A4 fixtures not configured; set TUNNELOME_EXTERNAL_FIXTURES_DIR to an authorized fixture root (see docs/EXTERNAL_FIXTURES.md)'
+test_manually_assigned_reference_label_is_not_evidence (test_ensemble.EnsembleRejectionTests.test_manually_assigned_reference_label_is_not_evidence) ... skipped 'External genuine CYP3A4 fixtures not configured; set TUNNELOME_EXTERNAL_FIXTURES_DIR to an authorized fixture root (see docs/EXTERNAL_FIXTURES.md)'
+test_missing_profile_is_rejected_with_explicit_reason (test_ensemble.EnsembleRejectionTests.test_missing_profile_is_rejected_with_explicit_reason) ... skipped 'External genuine CYP3A4 fixtures not configured; set TUNNELOME_EXTERNAL_FIXTURES_DIR to an authorized fixture root (see docs/EXTERNAL_FIXTURES.md)'
+test_source_hash_mismatch_is_rejected (test_ensemble.EnsembleRejectionTests.test_source_hash_mismatch_is_rejected) ... skipped 'External genuine CYP3A4 fixtures not configured; set TUNNELOME_EXTERNAL_FIXTURES_DIR to an authorized fixture root (see docs/EXTERNAL_FIXTURES.md)'
+test_wrong_transform_under_correct_filename_is_rejected_by_coordinates (test_ensemble.EnsembleRejectionTests.test_wrong_transform_under_correct_filename_is_rejected_by_coordinates) ... skipped 'External genuine CYP3A4 fixtures not configured; set TUNNELOME_EXTERNAL_FIXTURES_DIR to an authorized fixture root (see docs/EXTERNAL_FIXTURES.md)'
+test_cli_rejection_writes_qc_but_no_partial_ensemble (test_ensemble.EnsembleReplicationAndCLITests.test_cli_rejection_writes_qc_but_no_partial_ensemble) ... skipped 'External genuine CYP3A4 fixtures not configured; set TUNNELOME_EXTERNAL_FIXTURES_DIR to an authorized fixture root (see docs/EXTERNAL_FIXTURES.md)'
+test_two_tunnels_from_one_pdb_do_not_inflate_independent_count (test_ensemble.EnsembleReplicationAndCLITests.test_two_tunnels_from_one_pdb_do_not_inflate_independent_count) ... skipped 'External genuine CYP3A4 fixtures not configured; set TUNNELOME_EXTERNAL_FIXTURES_DIR to an authorized fixture root (see docs/EXTERNAL_FIXTURES.md)'
+test_five_structure_import_preserves_scientific_values (test_ensemble.GenuineEnsembleTests.test_five_structure_import_preserves_scientific_values) ... skipped 'External genuine CYP3A4 fixtures not configured; set TUNNELOME_EXTERNAL_FIXTURES_DIR to an authorized fixture root (see docs/EXTERNAL_FIXTURES.md)'
+test_outputs_are_byte_reproducible (test_ensemble.GenuineEnsembleTests.test_outputs_are_byte_reproducible) ... skipped 'External genuine CYP3A4 fixtures not configured; set TUNNELOME_EXTERNAL_FIXTURES_DIR to an authorized fixture root (see docs/EXTERNAL_FIXTURES.md)'
+test_catalog_and_unconfigured_genuine_error_are_actionable (test_gui.DatasetLoaderTests.test_catalog_and_unconfigured_genuine_error_are_actionable) ... ok
+test_schema_frame_and_matrix_contracts_fail_closed (test_gui.DatasetLoaderTests.test_schema_frame_and_matrix_contracts_fail_closed) ... ok
+test_structure_path_traversal_is_rejected (test_gui.DatasetLoaderTests.test_structure_path_traversal_is_rejected) ... ok
+test_synthetic_payload_matches_independent_scientific_recomputation (test_gui.DatasetLoaderTests.test_synthetic_payload_matches_independent_scientific_recomputation) ... ok
+test_unknown_dataset_is_not_found (test_gui.DatasetLoaderTests.test_unknown_dataset_is_not_found) ... ok
+test_authorized_cyp3a4_payload_and_numerics (test_gui.GenuineDatasetTests.test_authorized_cyp3a4_payload_and_numerics) ... skipped 'Authorized external CYP3A4 fixtures are not configured'
+test_error_route_and_loopback_guard (test_gui.HttpApplicationTests.test_error_route_and_loopback_guard) ... ok
+test_health_catalog_and_synthetic_routes (test_gui.HttpApplicationTests.test_health_catalog_and_synthetic_routes) ... ok
+test_real_interface_assets_are_served (test_gui.HttpApplicationTests.test_real_interface_assets_are_served) ... ok
+test_schema_1_1_unit_labeling_contract_json_and_csv (test_synthetic_pipeline.SyntheticPipelineTests.test_schema_1_1_unit_labeling_contract_json_and_csv) ... ok
+test_synthetic_allow_attested_marks_warnings (test_synthetic_pipeline.SyntheticPipelineTests.test_synthetic_allow_attested_marks_warnings) ... ok
+test_synthetic_comparative_cli_and_reproducibility (test_synthetic_pipeline.SyntheticPipelineTests.test_synthetic_comparative_cli_and_reproducibility) ... ok
+test_synthetic_comparative_metrics_and_pairwise_distance (test_synthetic_pipeline.SyntheticPipelineTests.test_synthetic_comparative_metrics_and_pairwise_distance) ... ok
+test_synthetic_ensemble_import_passes_all_qc_gates (test_synthetic_pipeline.SyntheticPipelineTests.test_synthetic_ensemble_import_passes_all_qc_gates) ... ok
+test_synthetic_f1_profile_swap_is_rejected (test_synthetic_pipeline.SyntheticPipelineTests.test_synthetic_f1_profile_swap_is_rejected) ... ok
+test_distinct_alignment_references_are_not_comparable (test_transform.FrameSafetyRegressionTests.test_distinct_alignment_references_are_not_comparable) ... ok
+test_distinct_raw_structures_are_not_comparable (test_transform.FrameSafetyRegressionTests.test_distinct_raw_structures_are_not_comparable) ... ok
+test_independently_transformed_domains_sharing_reference_compare (test_transform.FrameSafetyRegressionTests.test_independently_transformed_domains_sharing_reference_compare) ... ok
+test_invariants_without_transform_do_not_claim_order (test_transform.FrameSafetyRegressionTests.test_invariants_without_transform_do_not_claim_order) ... ok
+test_inverse_accepts_only_target_frame_and_round_trips (test_transform.FrameSafetyRegressionTests.test_inverse_accepts_only_target_frame_and_round_trips) ... ok
+test_mismatched_lengths_invariants_are_safe (test_transform.FrameSafetyRegressionTests.test_mismatched_lengths_invariants_are_safe) ... ok
+test_reordered_points_with_equal_count_fail_order_verification (test_transform.FrameSafetyRegressionTests.test_reordered_points_with_equal_count_fail_order_verification) ... ok
+test_repeated_forward_transform_is_rejected (test_transform.FrameSafetyRegressionTests.test_repeated_forward_transform_is_rejected) ... ok
+test_unestablished_frame_identity_is_rejected (test_transform.FrameSafetyRegressionTests.test_unestablished_frame_identity_is_rejected) ... ok
+test_wrong_structure_source_is_rejected (test_transform.FrameSafetyRegressionTests.test_wrong_structure_source_is_rejected) ... ok
+test_genuine_rotation_json_properties (test_transform.GenuineOverProtTests.test_genuine_rotation_json_properties) ... skipped 'External genuine CYP3A4 fixtures not configured; set TUNNELOME_EXTERNAL_FIXTURES_DIR to an authorized fixture root (see docs/EXTERNAL_FIXTURES.md)'
+test_genuine_transform_matches_aligned_atom_coordinates (test_transform.GenuineOverProtTests.test_genuine_transform_matches_aligned_atom_coordinates) ... skipped 'External genuine CYP3A4 fixtures not configured; set TUNNELOME_EXTERNAL_FIXTURES_DIR to an authorized fixture root (see docs/EXTERNAL_FIXTURES.md)'
+test_genuine_transform_preserves_reference_profile_invariants (test_transform.GenuineOverProtTests.test_genuine_transform_preserves_reference_profile_invariants) ... skipped 'External genuine CYP3A4 fixtures not configured; set TUNNELOME_EXTERNAL_FIXTURES_DIR to an authorized fixture root (see docs/EXTERNAL_FIXTURES.md)'
+test_missing_keys_and_malformed_payload_are_rejected (test_transform.OverProtJsonReaderTests.test_missing_keys_and_malformed_payload_are_rejected) ... ok
+test_translation_accepts_column_and_flat_forms (test_transform.OverProtJsonReaderTests.test_translation_accepts_column_and_flat_forms) ... ok
+test_coordinate_frame_provenance_and_incompatible_comparison_guard (test_transform.SyntheticTransformTests.test_coordinate_frame_provenance_and_incompatible_comparison_guard) ... ok
+test_forward_inverse_round_trip (test_transform.SyntheticTransformTests.test_forward_inverse_round_trip) ... ok
+test_identity_transformation_is_exact (test_transform.SyntheticTransformTests.test_identity_transformation_is_exact) ... ok
+test_invalid_shapes_and_nonfinite_values_are_rejected (test_transform.SyntheticTransformTests.test_invalid_shapes_and_nonfinite_values_are_rejected) ... ok
+test_known_rotation_and_translation (test_transform.SyntheticTransformTests.test_known_rotation_and_translation) ... ok
+test_pairwise_distances_radii_distances_and_bottleneck_preserved (test_transform.SyntheticTransformTests.test_pairwise_distances_radii_distances_and_bottleneck_preserved) ... ok
+test_reflection_and_scaling_are_rejected (test_transform.SyntheticTransformTests.test_reflection_and_scaling_are_rejected) ... ok
+
+----------------------------------------------------------------------
+Ran 98 tests in 16.800s
+
+OK (skipped=37)
+[gui] 127.0.0.1 - "GET /api/datasets/cyp3a4 HTTP/1.1" 409 -
+[gui] 127.0.0.1 - "GET /api/health HTTP/1.1" 200 -
+[gui] 127.0.0.1 - "GET /api/datasets HTTP/1.1" 200 -
+[gui] 127.0.0.1 - "GET /api/datasets/synthetic HTTP/1.1" 200 -
+[gui] 127.0.0.1 - "GET / HTTP/1.1" 200 -
+[gui] 127.0.0.1 - "GET /static/app.js HTTP/1.1" 200 -
+
+=== AUTHORIZED GENUINE FIXTURES: TUNNELOME_EXTERNAL_FIXTURES_DIR=/tmp/tunnelome07_genuine/extracted python3 -m unittest discover -s tests -v ===
+test_cross_entry_reuse_of_run_evidence_is_rejected (test_association.AssociationRejectionTests.test_cross_entry_reuse_of_run_evidence_is_rejected) ... ok
+test_curated_attested_policy_labels_unverified_association (test_association.AssociationRejectionTests.test_curated_attested_policy_labels_unverified_association) ... ok
+test_five_member_profile_swap_is_rejected_as_cross_entry_reuse (test_association.AssociationRejectionTests.test_five_member_profile_swap_is_rejected_as_cross_entry_reuse) ... ok
+test_misleading_filenames_with_foreign_run_evidence_are_rejected (test_association.AssociationRejectionTests.test_misleading_filenames_with_foreign_run_evidence_are_rejected) ... ok
+test_missing_association_evidence_is_explicitly_rejected (test_association.AssociationRejectionTests.test_missing_association_evidence_is_explicitly_rejected) ... ok
+test_reproduced_f1_profile_swap_is_rejected_with_valid_hash (test_association.AssociationRejectionTests.test_reproduced_f1_profile_swap_is_rejected_with_valid_hash) ... ok
+test_unbindable_run_evidence_is_rejected_as_unverifiable (test_association.AssociationRejectionTests.test_unbindable_run_evidence_is_rejected_as_unverifiable) ... ok
+test_cross_member_reference_qc_failure_rejects_ensemble (test_association.AssociationVerificationAndReferenceQCTests.test_cross_member_reference_qc_failure_rejects_ensemble) ... ok
+test_cross_member_reference_qc_matches_direct_no_fit_ca_rmsd (test_association.AssociationVerificationAndReferenceQCTests.test_cross_member_reference_qc_matches_direct_no_fit_ca_rmsd) ... ok
+test_genuine_members_are_independently_verified (test_association.AssociationVerificationAndReferenceQCTests.test_genuine_members_are_independently_verified) ... ok
+test_import_analysis_qc_and_equivalence_json (test_cli.CLITests.test_import_analysis_qc_and_equivalence_json) ... ok
+test_invalid_input_returns_nonzero_and_stderr (test_cli.CLITests.test_invalid_input_returns_nonzero_and_stderr) ... ok
+test_inverse_on_raw_profile_is_rejected (test_cli.CLITests.test_inverse_on_raw_profile_is_rejected) ... ok
+test_overprot_transform_reports_provenance_and_invariants (test_cli.CLITests.test_overprot_transform_reports_provenance_and_invariants) ... ok
+test_overprot_transform_requires_reference_id (test_cli.CLITests.test_overprot_transform_requires_reference_id) ... ok
+test_overprot_transform_with_compare_to_is_rejected (test_cli.CLITests.test_overprot_transform_with_compare_to_is_rejected) ... ok
+test_transform_only_options_without_transform_are_rejected (test_cli.CLITests.test_transform_only_options_without_transform_are_rejected) ... ok
+test_curated_attested_status_and_warnings_are_exported (test_comparative.AssociationAndRejectionTests.test_curated_attested_status_and_warnings_are_exported) ... ok
+test_rejected_ensemble_is_not_silently_compared (test_comparative.AssociationAndRejectionTests.test_rejected_ensemble_is_not_silently_compared) ... ok
+test_cli_exports_summary_and_files (test_comparative.ComparativeCliTests.test_cli_exports_summary_and_files) ... ok
+test_cli_rejects_invalid_tolerance (test_comparative.ComparativeCliTests.test_cli_rejects_invalid_tolerance) ... ok
+test_csv_documents_are_deterministic_and_complete (test_comparative.GenuineComparativeTests.test_csv_documents_are_deterministic_and_complete) ... ok
+test_explicit_tolerance_changes_equivalence_matrix (test_comparative.GenuineComparativeTests.test_explicit_tolerance_changes_equivalence_matrix) ... ok
+test_pairwise_similarity_is_symmetric_and_pinned (test_comparative.GenuineComparativeTests.test_pairwise_similarity_is_symmetric_and_pinned) ... ok
+test_per_tunnel_metrics_and_bottlenecks_are_pinned (test_comparative.GenuineComparativeTests.test_per_tunnel_metrics_and_bottlenecks_are_pinned) ... ok
+test_profiles_preserve_order_coordinates_distances_and_radii (test_comparative.GenuineComparativeTests.test_profiles_preserve_order_coordinates_distances_and_radii) ... ok
+test_unit_label_metadata_distinguishes_angstrom_source_units_and_dimensionless (test_comparative.GenuineComparativeTests.test_unit_label_metadata_distinguishes_angstrom_source_units_and_dimensionless) ... ok
+test_written_outputs_are_byte_reproducible (test_comparative.GenuineComparativeTests.test_written_outputs_are_byte_reproducible) ... ok
+test_geometric_arc_length_is_independent_of_stored_distance (test_comparative.SyntheticGeometryTests.test_geometric_arc_length_is_independent_of_stored_distance) ... ok
+test_radius_statistics_use_parsed_values_unmodified (test_comparative.SyntheticGeometryTests.test_radius_statistics_use_parsed_values_unmodified) ... ok
+test_single_point_profile_has_zero_length (test_comparative.SyntheticGeometryTests.test_single_point_profile_has_zero_length) ... ok
+test_default_includes_all_points (test_core.BottleneckTests.test_default_includes_all_points) ... ok
+test_empty_eligible_set_and_negative_omission_are_errors (test_core.BottleneckTests.test_empty_eligible_set_and_negative_omission_are_errors) ... ok
+test_inclusive_and_exclusive_boundaries_are_distinct (test_core.BottleneckTests.test_inclusive_and_exclusive_boundaries_are_distinct) ... ok
+test_absolute_tolerance_boundary_and_symmetry (test_core.EquivalenceTests.test_absolute_tolerance_boundary_and_symmetry) ... ok
+test_extra_outlier_fails_reverse_coverage (test_core.EquivalenceTests.test_extra_outlier_fails_reverse_coverage) ... ok
+test_negative_tolerance_is_an_error (test_core.EquivalenceTests.test_negative_tolerance_is_an_error) ... ok
+test_relative_tolerance_uses_documented_profile_scale (test_core.EquivalenceTests.test_relative_tolerance_uses_documented_profile_scale) ... ok
+test_compact_layout_requires_explicit_experimental_opt_in (test_core.ParsingTests.test_compact_layout_requires_explicit_experimental_opt_in) ... ok
+test_malformed_record_reports_line_number (test_core.ParsingTests.test_malformed_record_reports_line_number) ... ok
+test_no_profile_records_is_an_error (test_core.ParsingTests.test_no_profile_records_is_an_error) ... ok
+test_nonfinite_value_is_rejected (test_core.ParsingTests.test_nonfinite_value_is_rejected) ... ok
+test_standard_parse_preserves_original_values_and_order (test_core.ParsingTests.test_standard_parse_preserves_original_values_and_order) ... ok
+test_truncated_explicit_compact_record_is_rejected (test_core.ParsingTests.test_truncated_explicit_compact_record_is_rejected) ... ok
+test_truncated_standard_radius_is_rejected_without_fallback (test_core.ParsingTests.test_truncated_standard_radius_is_rejected_without_fallback) ... ok
+test_exact_duplicate_consecutive_point_is_not_silent (test_core.QCTests.test_exact_duplicate_consecutive_point_is_not_silent) ... ok
+test_scaled_stored_distance_is_not_silent (test_core.QCTests.test_scaled_stored_distance_is_not_silent) ... ok
+test_warnings_and_json_shape (test_core.QCTests.test_warnings_and_json_shape) ... ok
+test_zero_length_segment_with_advancing_distance_is_not_silent (test_core.QCTests.test_zero_length_segment_with_advancing_distance_is_not_silent) ... ok
+test_1tqn_profile_characterization (test_core.ReferenceCYP3A4Tests.test_1tqn_profile_characterization) ... ok
+test_domain_absent_from_common_alignment_matrix_is_rejected (test_ensemble.EnsembleRejectionTests.test_domain_absent_from_common_alignment_matrix_is_rejected) ... ok
+test_duplicate_member_id_is_rejected (test_ensemble.EnsembleRejectionTests.test_duplicate_member_id_is_rejected) ... ok
+test_duplicate_structure_domain_tunnel_identity_is_rejected (test_ensemble.EnsembleRejectionTests.test_duplicate_structure_domain_tunnel_identity_is_rejected) ... ok
+test_manually_assigned_reference_label_is_not_evidence (test_ensemble.EnsembleRejectionTests.test_manually_assigned_reference_label_is_not_evidence) ... ok
+test_missing_profile_is_rejected_with_explicit_reason (test_ensemble.EnsembleRejectionTests.test_missing_profile_is_rejected_with_explicit_reason) ... ok
+test_source_hash_mismatch_is_rejected (test_ensemble.EnsembleRejectionTests.test_source_hash_mismatch_is_rejected) ... ok
+test_wrong_transform_under_correct_filename_is_rejected_by_coordinates (test_ensemble.EnsembleRejectionTests.test_wrong_transform_under_correct_filename_is_rejected_by_coordinates) ... ok
+test_cli_rejection_writes_qc_but_no_partial_ensemble (test_ensemble.EnsembleReplicationAndCLITests.test_cli_rejection_writes_qc_but_no_partial_ensemble) ... ok
+test_two_tunnels_from_one_pdb_do_not_inflate_independent_count (test_ensemble.EnsembleReplicationAndCLITests.test_two_tunnels_from_one_pdb_do_not_inflate_independent_count) ... ok
+test_five_structure_import_preserves_scientific_values (test_ensemble.GenuineEnsembleTests.test_five_structure_import_preserves_scientific_values) ... ok
+test_outputs_are_byte_reproducible (test_ensemble.GenuineEnsembleTests.test_outputs_are_byte_reproducible) ... ok
+test_catalog_and_unconfigured_genuine_error_are_actionable (test_gui.DatasetLoaderTests.test_catalog_and_unconfigured_genuine_error_are_actionable) ... ok
+test_schema_frame_and_matrix_contracts_fail_closed (test_gui.DatasetLoaderTests.test_schema_frame_and_matrix_contracts_fail_closed) ... ok
+test_structure_path_traversal_is_rejected (test_gui.DatasetLoaderTests.test_structure_path_traversal_is_rejected) ... ok
+test_synthetic_payload_matches_independent_scientific_recomputation (test_gui.DatasetLoaderTests.test_synthetic_payload_matches_independent_scientific_recomputation) ... ok
+test_unknown_dataset_is_not_found (test_gui.DatasetLoaderTests.test_unknown_dataset_is_not_found) ... ok
+test_authorized_cyp3a4_payload_and_numerics (test_gui.GenuineDatasetTests.test_authorized_cyp3a4_payload_and_numerics) ... ok
+test_error_route_and_loopback_guard (test_gui.HttpApplicationTests.test_error_route_and_loopback_guard) ... ok
+test_health_catalog_and_synthetic_routes (test_gui.HttpApplicationTests.test_health_catalog_and_synthetic_routes) ... ok
+test_real_interface_assets_are_served (test_gui.HttpApplicationTests.test_real_interface_assets_are_served) ... ok
+test_schema_1_1_unit_labeling_contract_json_and_csv (test_synthetic_pipeline.SyntheticPipelineTests.test_schema_1_1_unit_labeling_contract_json_and_csv) ... ok
+test_synthetic_allow_attested_marks_warnings (test_synthetic_pipeline.SyntheticPipelineTests.test_synthetic_allow_attested_marks_warnings) ... ok
+test_synthetic_comparative_cli_and_reproducibility (test_synthetic_pipeline.SyntheticPipelineTests.test_synthetic_comparative_cli_and_reproducibility) ... ok
+test_synthetic_comparative_metrics_and_pairwise_distance (test_synthetic_pipeline.SyntheticPipelineTests.test_synthetic_comparative_metrics_and_pairwise_distance) ... ok
+test_synthetic_ensemble_import_passes_all_qc_gates (test_synthetic_pipeline.SyntheticPipelineTests.test_synthetic_ensemble_import_passes_all_qc_gates) ... ok
+test_synthetic_f1_profile_swap_is_rejected (test_synthetic_pipeline.SyntheticPipelineTests.test_synthetic_f1_profile_swap_is_rejected) ... ok
+test_distinct_alignment_references_are_not_comparable (test_transform.FrameSafetyRegressionTests.test_distinct_alignment_references_are_not_comparable) ... ok
+test_distinct_raw_structures_are_not_comparable (test_transform.FrameSafetyRegressionTests.test_distinct_raw_structures_are_not_comparable) ... ok
+test_independently_transformed_domains_sharing_reference_compare (test_transform.FrameSafetyRegressionTests.test_independently_transformed_domains_sharing_reference_compare) ... ok
+test_invariants_without_transform_do_not_claim_order (test_transform.FrameSafetyRegressionTests.test_invariants_without_transform_do_not_claim_order) ... ok
+test_inverse_accepts_only_target_frame_and_round_trips (test_transform.FrameSafetyRegressionTests.test_inverse_accepts_only_target_frame_and_round_trips) ... ok
+test_mismatched_lengths_invariants_are_safe (test_transform.FrameSafetyRegressionTests.test_mismatched_lengths_invariants_are_safe) ... ok
+test_reordered_points_with_equal_count_fail_order_verification (test_transform.FrameSafetyRegressionTests.test_reordered_points_with_equal_count_fail_order_verification) ... ok
+test_repeated_forward_transform_is_rejected (test_transform.FrameSafetyRegressionTests.test_repeated_forward_transform_is_rejected) ... ok
+test_unestablished_frame_identity_is_rejected (test_transform.FrameSafetyRegressionTests.test_unestablished_frame_identity_is_rejected) ... ok
+test_wrong_structure_source_is_rejected (test_transform.FrameSafetyRegressionTests.test_wrong_structure_source_is_rejected) ... ok
+test_genuine_rotation_json_properties (test_transform.GenuineOverProtTests.test_genuine_rotation_json_properties) ... ok
+test_genuine_transform_matches_aligned_atom_coordinates (test_transform.GenuineOverProtTests.test_genuine_transform_matches_aligned_atom_coordinates) ... ok
+test_genuine_transform_preserves_reference_profile_invariants (test_transform.GenuineOverProtTests.test_genuine_transform_preserves_reference_profile_invariants) ... ok
+test_missing_keys_and_malformed_payload_are_rejected (test_transform.OverProtJsonReaderTests.test_missing_keys_and_malformed_payload_are_rejected) ... ok
+test_translation_accepts_column_and_flat_forms (test_transform.OverProtJsonReaderTests.test_translation_accepts_column_and_flat_forms) ... ok
+test_coordinate_frame_provenance_and_incompatible_comparison_guard (test_transform.SyntheticTransformTests.test_coordinate_frame_provenance_and_incompatible_comparison_guard) ... ok
+test_forward_inverse_round_trip (test_transform.SyntheticTransformTests.test_forward_inverse_round_trip) ... ok
+test_identity_transformation_is_exact (test_transform.SyntheticTransformTests.test_identity_transformation_is_exact) ... ok
+test_invalid_shapes_and_nonfinite_values_are_rejected (test_transform.SyntheticTransformTests.test_invalid_shapes_and_nonfinite_values_are_rejected) ... ok
+test_known_rotation_and_translation (test_transform.SyntheticTransformTests.test_known_rotation_and_translation) ... ok
+test_pairwise_distances_radii_distances_and_bottleneck_preserved (test_transform.SyntheticTransformTests.test_pairwise_distances_radii_distances_and_bottleneck_preserved) ... ok
+test_reflection_and_scaling_are_rejected (test_transform.SyntheticTransformTests.test_reflection_and_scaling_are_rejected) ... ok
+
+----------------------------------------------------------------------
+Ran 98 tests in 18.369s
+
+OK
+[gui] 127.0.0.1 - "GET /api/datasets/cyp3a4 HTTP/1.1" 409 -
+[gui] 127.0.0.1 - "GET /api/health HTTP/1.1" 200 -
+[gui] 127.0.0.1 - "GET /api/datasets HTTP/1.1" 200 -
+[gui] 127.0.0.1 - "GET /api/datasets/synthetic HTTP/1.1" 200 -
+[gui] 127.0.0.1 - "GET / HTTP/1.1" 200 -
+[gui] 127.0.0.1 - "GET /static/app.js HTTP/1.1" 200 -

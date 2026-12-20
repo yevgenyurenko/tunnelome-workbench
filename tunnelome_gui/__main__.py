@@ -1,0 +1,6 @@
+"""Launch the loopback-only Tunnelome Workbench GUI."""
+
+from .server import main
+
+if __name__ == "__main__":
+    main()

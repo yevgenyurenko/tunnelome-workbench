@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tunnelome Workbench</title>
+  <link rel="stylesheet" href="/static/vendor/molstar/molstar.css"><link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<header class="app-header">
+  <div class="brand"><span class="brand-mark" aria-hidden="true">T</span><div><strong>Tunnelome</strong><span>WORKBENCH</span></div></div>
+  <div class="dataset-controls"><label for="dataset-select">Dataset</label><select id="dataset-select" aria-label="Dataset"><option value="synthetic">Loading datasets…</option></select><button id="load-dataset" class="button primary" type="button">Load dataset</button></div>
+  <div class="header-badges"><span class="badge local"><i></i> Local only</span><span class="badge">Schema 1.1</span><button id="open-help" class="icon-button" title="About and scientific scope" aria-label="About and scientific scope">?</button></div>
+</header>
+<div id="notice" class="notice" role="alert" hidden><strong id="notice-title"></strong><span id="notice-message"></span><button id="dismiss-notice" aria-label="Dismiss message">×</button></div>
+<main class="workspace" id="workspace" aria-busy="true">
+  <aside class="sidebar">
+    <section class="dataset-summary"><p class="eyebrow">ACTIVE DATASET</p><h1 id="dataset-title">Preparing workbench</h1><p id="dataset-subtitle" class="muted">Validating local scientific data…</p><div class="status-row"><span id="qc-badge" class="status-badge neutral">QC —</span><span id="association-badge" class="status-badge neutral">Association —</span></div><div class="summary-stats"><div><strong id="stat-tunnels">—</strong><span>Tunnels</span></div><div><strong id="stat-points">—</strong><span>Points</span></div><div><strong id="stat-pairs">—</strong><span>Pairs</span></div></div></section>
+    <section class="side-section tunnel-section"><div class="section-heading"><div><p class="eyebrow">EXPLORER</p><h2>Tunnels <span id="tunnel-count-label"></span></h2></div><button id="toggle-all" class="text-button">Hide all</button></div><div id="tunnel-list" class="tunnel-list" aria-label="Tunnel selection and visibility"></div></section>
+    <section class="side-section display-section"><p class="eyebrow">MOLECULAR DISPLAY</p>
+      <label class="toggle-row"><span>Aligned structures</span><input id="show-proteins" type="checkbox" checked><i></i></label>
+      <label class="toggle-row"><span>Tunnel centerlines</span><input id="show-centerlines" type="checkbox" checked><i></i></label>
+      <label class="toggle-row"><span>Bottleneck markers</span><input id="show-bottlenecks" type="checkbox" checked><i></i></label>
+      <div class="reference-lock"><span>⇅</span><div><strong>Superposition enforced</strong><small id="frame-name">Shared reference frame</small></div><span class="lock">LOCKED</span></div>
+      <div class="viewer-actions"><button id="reset-camera" class="button secondary">Reset camera</button><button id="focus-selected" class="button secondary">Focus selected</button></div>
+    </section>
+    <section class="validation-card"><span class="validation-icon">✓</span><div><strong>Validated source data</strong><p>Structure SHA256 + shared frame</p><p>Å geometry · source-unit radii</p></div></section>
+  </aside>
+  <section class="center-stage">
+    <section class="panel viewport-panel"><div class="panel-header"><div><p class="eyebrow">3D STRUCTURE</p><h2>Molecular superposition</h2></div><span id="viewer-selection" class="selection-chip">No selection</span></div><div id="molstar-viewport" class="molstar-viewport" aria-label="Interactive aligned protein and tunnel viewer"></div><div id="viewer-loading" class="loading-overlay"><span class="spinner"></span><strong>Loading molecular scene</strong><small>Validating structures and centerlines…</small></div><div class="viewport-legend"><span><i class="legend-line"></i> Centerline</span><span><i class="legend-dot"></i> Bottleneck</span><span>Mol* · Cartesian Å</span></div></section>
+    <section class="panel metrics-panel"><div class="panel-header"><div><p class="eyebrow">COMPARATIVE EXPORT</p><h2>Tunnel metrics</h2></div><span class="muted small">Select a row · select headers to sort</span></div><div class="table-wrap"><table id="metrics-table"><thead><tr><th><button data-sort="pdb_id">Tunnel <span>↕</span></button></th><th><button data-sort="centerline_length_angstrom">Length (Å) <span>↕</span></button></th><th><button data-sort="bottleneck_radius">Bottleneck radius <em>source units</em> <span>↕</span></button></th><th><button data-sort="bottleneck_arc">At arc length (Å) <span>↕</span></button></th><th><button data-sort="point_count">Points <span>↕</span></button></th><th>QC</th></tr></thead><tbody id="metrics-body"></tbody></table></div></section>
+  </section>
+  <aside class="analytics">
+    <section class="panel plot-panel"><div class="panel-header"><div><p class="eyebrow">PROFILE ANALYSIS</p><h2>Radius along centerline</h2></div><span class="unit-badge">radius: source units</span></div><div id="radius-plot" class="plot" aria-label="Interactive radius profile plot"></div><p class="axis-note">x: geometric arc length (Å) &nbsp;·&nbsp; ◆ configured bottleneck</p></section>
+    <section class="panel heatmap-panel"><div class="panel-header"><div><p class="eyebrow">PAIRWISE GEOMETRY</p><h2>Centerline distance</h2></div><span class="unit-badge">Hausdorff · Å</span></div><div id="similarity-plot" class="plot heatmap" aria-label="Pairwise geometric similarity heatmap"></div><div id="pair-readout" class="pair-readout">Select a cell to inspect a pair.</div><p class="caveat">Geometric similarity ≠ biological equivalence</p></section>
+    <section class="panel selection-panel"><div class="panel-header"><div><p class="eyebrow">SYNCHRONIZED SELECTION</p><h2 id="selected-title">No tunnel selected</h2></div><span id="selected-color" class="selected-color"></span></div><dl id="selected-details"><div><dt>Status</dt><dd>Load a dataset to begin</dd></div></dl><button id="open-provenance" class="button secondary full" disabled>View scientific provenance</button></section>
+  </aside>
+</main>
+<footer class="app-footer"><span>Read-only comparative geometry · no resampling or unit conversion</span><span>Mol* 4.18.0 &nbsp;·&nbsp; Plotly.js 2.35.3 &nbsp;·&nbsp; Python core</span></footer>
+<dialog id="info-dialog"><div class="dialog-header"><div><p class="eyebrow" id="dialog-eyebrow">SCIENTIFIC RECORD</p><h2 id="dialog-title">Provenance</h2></div><button id="close-dialog" class="icon-button" aria-label="Close dialog">×</button></div><div id="dialog-content" class="dialog-content"></div></dialog>
+<script src="/static/vendor/molstar/molstar.js"></script><script src="/static/vendor/plotly/plotly.min.js"></script><script type="module" src="/static/app.js"></script>
+</body></html>

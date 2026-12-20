@@ -1,0 +1,611 @@
+{
+  "application_url": "http://127.0.0.1:43639",
+  "browser_version": "161.0.8219.4",
+  "check_count": 74,
+  "checks": [
+    {
+      "details": null,
+      "name": "synthetic: load completes without an error notice",
+      "status": "pass"
+    },
+    {
+      "details": {
+        "maximum_arc_error": 0.0,
+        "maximum_pairwise_error": 0.0
+      },
+      "name": "synthetic: independent core numerical agreement",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "synthetic: table values 9sy1_A_01_tunnel_1",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "synthetic: table values 9sy2_A_01_tunnel_1",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "synthetic: exact Plotly heatmap matrix",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "synthetic: Mol* point count 9sy1_A_01_tunnel_1",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "synthetic: bottleneck marker coordinates 9sy1_A_01_tunnel_1",
+      "status": "pass"
+    },
+    {
+      "details": {
+        "comparison": "order-independent coordinate multisets at source PDB precision",
+        "first_mismatch": null,
+        "molstar_atom_count": 6,
+        "source_atom_count": 6
+      },
+      "name": "synthetic: all aligned protein coordinates 9sy1_A_01_tunnel_1",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "synthetic: Mol* point count 9sy2_A_01_tunnel_1",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "synthetic: bottleneck marker coordinates 9sy2_A_01_tunnel_1",
+      "status": "pass"
+    },
+    {
+      "details": {
+        "comparison": "order-independent coordinate multisets at source PDB precision",
+        "first_mismatch": null,
+        "molstar_atom_count": 6,
+        "source_atom_count": 6
+      },
+      "name": "synthetic: all aligned protein coordinates 9sy2_A_01_tunnel_1",
+      "status": "pass"
+    },
+    {
+      "details": {
+        "maximum_absolute_error_angstrom": 0.0,
+        "note": "Standard PDB visualization transport only; exported values remain full precision.",
+        "tolerance_angstrom": 0.00050001
+      },
+      "name": "synthetic: all actual Mol* centerline coordinates",
+      "status": "pass"
+    },
+    {
+      "details": [],
+      "name": "synthetic: no browser or WebGL errors",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "synthetic: table selection synchronizes explorer and Mol* emphasis",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "synthetic: actual Plotly radius marker click synchronizes selection",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "synthetic: actual heatmap cell click and pair readout",
+      "status": "pass"
+    },
+    {
+      "details": [
+        "9sy2_A_01_tunnel_1",
+        "9sy1_A_01_tunnel_1"
+      ],
+      "name": "synthetic: numeric length sort ascending",
+      "status": "pass"
+    },
+    {
+      "details": [
+        "9sy1_A_01_tunnel_1",
+        "9sy2_A_01_tunnel_1"
+      ],
+      "name": "synthetic: numeric length sort descending",
+      "status": "pass"
+    },
+    {
+      "details": {
+        "color": 15902298,
+        "expected": 15902298,
+        "size": 0.28
+      },
+      "name": "synthetic: consistent Mol* color and selected size emphasis",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "synthetic: individual visibility hides actual Mol* objects and plot",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "synthetic: hide all control",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "synthetic: show-proteins hides actual Mol* representations",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "synthetic: show-centerlines hides actual Mol* representations",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "synthetic: show-bottlenecks hides actual Mol* representations",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "synthetic: hidden-selection focus gives actionable guidance",
+      "status": "pass"
+    },
+    {
+      "details": [],
+      "name": "synthetic: camera focus/reset and visibility controls produce no errors",
+      "status": "pass"
+    },
+    {
+      "details": {
+        "id": "9sy1_A_01_tunnel_1",
+        "source": "3D viewer"
+      },
+      "name": "synthetic: actual Mol* canvas pick synchronizes table, plots and explorer",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "synthetic: Mol* pick updates selected table row",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "synthetic: provenance dialog opens",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "synthetic: provenance shows identity, SHA256, units and scope",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "Help dialog includes reproducible local launch",
+      "status": "pass"
+    },
+    {
+      "details": {
+        "busy": "true",
+        "loading": true,
+        "text": "Loading\u2026"
+      },
+      "name": "cyp3a4: visible loading state",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "cyp3a4: load completes without an error notice",
+      "status": "pass"
+    },
+    {
+      "details": {
+        "maximum_arc_error": 0.0,
+        "maximum_pairwise_error": 0.0
+      },
+      "name": "cyp3a4: independent core numerical agreement",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "cyp3a4: table values 1tqn_A_01_tunnel_1",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "cyp3a4: table values 1w0e_A_01_tunnel_1",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "cyp3a4: table values 3tjs_A_01_tunnel_1",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "cyp3a4: table values 4d75_A_01_tunnel_1",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "cyp3a4: table values 6da5_A_01_tunnel_1",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "cyp3a4: exact Plotly heatmap matrix",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "cyp3a4: Mol* point count 1tqn_A_01_tunnel_1",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "cyp3a4: bottleneck marker coordinates 1tqn_A_01_tunnel_1",
+      "status": "pass"
+    },
+    {
+      "details": {
+        "comparison": "order-independent coordinate multisets at source PDB precision",
+        "first_mismatch": null,
+        "molstar_atom_count": 3999,
+        "source_atom_count": 3999
+      },
+      "name": "cyp3a4: all aligned protein coordinates 1tqn_A_01_tunnel_1",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "cyp3a4: Mol* point count 1w0e_A_01_tunnel_1",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "cyp3a4: bottleneck marker coordinates 1w0e_A_01_tunnel_1",
+      "status": "pass"
+    },
+    {
+      "details": {
+        "comparison": "order-independent coordinate multisets at source PDB precision",
+        "first_mismatch": null,
+        "molstar_atom_count": 3688,
+        "source_atom_count": 3688
+      },
+      "name": "cyp3a4: all aligned protein coordinates 1w0e_A_01_tunnel_1",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "cyp3a4: Mol* point count 3tjs_A_01_tunnel_1",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "cyp3a4: bottleneck marker coordinates 3tjs_A_01_tunnel_1",
+      "status": "pass"
+    },
+    {
+      "details": {
+        "comparison": "order-independent coordinate multisets at source PDB precision",
+        "first_mismatch": null,
+        "molstar_atom_count": 3751,
+        "source_atom_count": 3751
+      },
+      "name": "cyp3a4: all aligned protein coordinates 3tjs_A_01_tunnel_1",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "cyp3a4: Mol* point count 4d75_A_01_tunnel_1",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "cyp3a4: bottleneck marker coordinates 4d75_A_01_tunnel_1",
+      "status": "pass"
+    },
+    {
+      "details": {
+        "comparison": "order-independent coordinate multisets at source PDB precision",
+        "first_mismatch": null,
+        "molstar_atom_count": 3794,
+        "source_atom_count": 3794
+      },
+      "name": "cyp3a4: all aligned protein coordinates 4d75_A_01_tunnel_1",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "cyp3a4: Mol* point count 6da5_A_01_tunnel_1",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "cyp3a4: bottleneck marker coordinates 6da5_A_01_tunnel_1",
+      "status": "pass"
+    },
+    {
+      "details": {
+        "comparison": "order-independent coordinate multisets at source PDB precision",
+        "first_mismatch": null,
+        "molstar_atom_count": 3728,
+        "source_atom_count": 3728
+      },
+      "name": "cyp3a4: all aligned protein coordinates 6da5_A_01_tunnel_1",
+      "status": "pass"
+    },
+    {
+      "details": {
+        "maximum_absolute_error_angstrom": 0.0004996264842631604,
+        "note": "Standard PDB visualization transport only; exported values remain full precision.",
+        "tolerance_angstrom": 0.00050001
+      },
+      "name": "cyp3a4: all actual Mol* centerline coordinates",
+      "status": "pass"
+    },
+    {
+      "details": [],
+      "name": "cyp3a4: no browser or WebGL errors",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "cyp3a4: table selection synchronizes explorer and Mol* emphasis",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "cyp3a4: actual Plotly radius marker click synchronizes selection",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "cyp3a4: actual heatmap cell click and pair readout",
+      "status": "pass"
+    },
+    {
+      "details": [
+        "6da5_A_01_tunnel_1",
+        "3tjs_A_01_tunnel_1",
+        "1tqn_A_01_tunnel_1",
+        "4d75_A_01_tunnel_1",
+        "1w0e_A_01_tunnel_1"
+      ],
+      "name": "cyp3a4: numeric length sort ascending",
+      "status": "pass"
+    },
+    {
+      "details": [
+        "1w0e_A_01_tunnel_1",
+        "4d75_A_01_tunnel_1",
+        "1tqn_A_01_tunnel_1",
+        "3tjs_A_01_tunnel_1",
+        "6da5_A_01_tunnel_1"
+      ],
+      "name": "cyp3a4: numeric length sort descending",
+      "status": "pass"
+    },
+    {
+      "details": {
+        "color": 15902298,
+        "expected": 15902298,
+        "size": 0.28
+      },
+      "name": "cyp3a4: consistent Mol* color and selected size emphasis",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "cyp3a4: individual visibility hides actual Mol* objects and plot",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "cyp3a4: hide all control",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "cyp3a4: show-proteins hides actual Mol* representations",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "cyp3a4: show-centerlines hides actual Mol* representations",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "cyp3a4: show-bottlenecks hides actual Mol* representations",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "cyp3a4: hidden-selection focus gives actionable guidance",
+      "status": "pass"
+    },
+    {
+      "details": [],
+      "name": "cyp3a4: camera focus/reset and visibility controls produce no errors",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "cyp3a4: provenance dialog opens",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "cyp3a4: provenance shows identity, SHA256, units and scope",
+      "status": "pass"
+    },
+    {
+      "details": null,
+      "name": "Help dialog includes reproducible local launch",
+      "status": "pass"
+    },
+    {
+      "details": [],
+      "name": "Complete browser audit has no JavaScript/WebGL errors",
+      "status": "pass"
+    }
+  ],
+  "completed_utc": "2026-12-20T23:03:06.163512+00:00",
+  "console_errors": [],
+  "numerical_agreement": {
+    "cyp3a4": {
+      "maximum_arc_error": 0.0,
+      "maximum_length_error": 0.0,
+      "maximum_pairwise_error": 0.0,
+      "maximum_statistics_error": 0.0,
+      "members": [
+        {
+          "bottleneck_point_index": 95,
+          "centerline_length_angstrom": 13.41945643527492,
+          "length_error": 0.0,
+          "maximum_arc_error": 0.0,
+          "point_count": 108,
+          "tunnel_id": "1tqn_A_01_tunnel_1"
+        },
+        {
+          "bottleneck_point_index": 14,
+          "centerline_length_angstrom": 18.000033997661983,
+          "length_error": 0.0,
+          "maximum_arc_error": 0.0,
+          "point_count": 144,
+          "tunnel_id": "1w0e_A_01_tunnel_1"
+        },
+        {
+          "bottleneck_point_index": 13,
+          "centerline_length_angstrom": 11.053344888982252,
+          "length_error": 0.0,
+          "maximum_arc_error": 0.0,
+          "point_count": 89,
+          "tunnel_id": "3tjs_A_01_tunnel_1"
+        },
+        {
+          "bottleneck_point_index": 6,
+          "centerline_length_angstrom": 16.587870001821216,
+          "length_error": 0.0,
+          "maximum_arc_error": 0.0,
+          "point_count": 133,
+          "tunnel_id": "4d75_A_01_tunnel_1"
+        },
+        {
+          "bottleneck_point_index": 69,
+          "centerline_length_angstrom": 9.456679782581215,
+          "length_error": 0.0,
+          "maximum_arc_error": 0.0,
+          "point_count": 76,
+          "tunnel_id": "6da5_A_01_tunnel_1"
+        }
+      ],
+      "pairs": [
+        {
+          "maximum_error": 0.0,
+          "symmetric_hausdorff_distance_angstrom": 4.973381991568326,
+          "tunnel_a": "1tqn_A_01_tunnel_1",
+          "tunnel_b": "1w0e_A_01_tunnel_1"
+        },
+        {
+          "maximum_error": 0.0,
+          "symmetric_hausdorff_distance_angstrom": 12.908623315457161,
+          "tunnel_a": "1tqn_A_01_tunnel_1",
+          "tunnel_b": "3tjs_A_01_tunnel_1"
+        },
+        {
+          "maximum_error": 0.0,
+          "symmetric_hausdorff_distance_angstrom": 10.711896908572566,
+          "tunnel_a": "1tqn_A_01_tunnel_1",
+          "tunnel_b": "4d75_A_01_tunnel_1"
+        },
+        {
+          "maximum_error": 0.0,
+          "symmetric_hausdorff_distance_angstrom": 15.733150268742595,
+          "tunnel_a": "1tqn_A_01_tunnel_1",
+          "tunnel_b": "6da5_A_01_tunnel_1"
+        },
+        {
+          "maximum_error": 0.0,
+          "symmetric_hausdorff_distance_angstrom": 11.85641326360495,
+          "tunnel_a": "1w0e_A_01_tunnel_1",
+          "tunnel_b": "3tjs_A_01_tunnel_1"
+        },
+        {
+          "maximum_error": 0.0,
+          "symmetric_hausdorff_distance_angstrom": 12.802683721096395,
+          "tunnel_a": "1w0e_A_01_tunnel_1",
+          "tunnel_b": "4d75_A_01_tunnel_1"
+        },
+        {
+          "maximum_error": 0.0,
+          "symmetric_hausdorff_distance_angstrom": 14.018074410202756,
+          "tunnel_a": "1w0e_A_01_tunnel_1",
+          "tunnel_b": "6da5_A_01_tunnel_1"
+        },
+        {
+          "maximum_error": 0.0,
+          "symmetric_hausdorff_distance_angstrom": 13.860055732127528,
+          "tunnel_a": "3tjs_A_01_tunnel_1",
+          "tunnel_b": "4d75_A_01_tunnel_1"
+        },
+        {
+          "maximum_error": 0.0,
+          "symmetric_hausdorff_distance_angstrom": 8.89124540362514,
+          "tunnel_a": "3tjs_A_01_tunnel_1",
+          "tunnel_b": "6da5_A_01_tunnel_1"
+        },
+        {
+          "maximum_error": 0.0,
+          "symmetric_hausdorff_distance_angstrom": 17.1308580624385,
+          "tunnel_a": "4d75_A_01_tunnel_1",
+          "tunnel_b": "6da5_A_01_tunnel_1"
+        }
+      ],
+      "status": "pass",
+      "tolerance": 1e-12
+    },
+    "synthetic": {
+      "maximum_arc_error": 0.0,
+      "maximum_length_error": 0.0,
+      "maximum_pairwise_error": 0.0,
+      "maximum_statistics_error": 0.0,
+      "members": [
+        {
+          "bottleneck_point_index": 2,
+          "centerline_length_angstrom": 8.0,
+          "length_error": 0.0,
+          "maximum_arc_error": 0.0,
+          "point_count": 5,
+          "tunnel_id": "9sy1_A_01_tunnel_1"
+        },
+        {
+          "bottleneck_point_index": 2,
+          "centerline_length_angstrom": 6.0,
+          "length_error": 0.0,
+          "maximum_arc_error": 0.0,
+          "point_count": 4,
+          "tunnel_id": "9sy2_A_01_tunnel_1"
+        }
+      ],
+      "pairs": [
+        {
+          "maximum_error": 0.0,
+          "symmetric_hausdorff_distance_angstrom": 2.23606797749979,
+          "tunnel_a": "9sy1_A_01_tunnel_1",
+          "tunnel_b": "9sy2_A_01_tunnel_1"
+        }
+      ],
+      "status": "pass",
+      "tolerance": 1e-12
+    }
+  },
+  "started_utc": "2026-12-20T23:00:39.736374+00:00",
+  "status": "pass"
+}

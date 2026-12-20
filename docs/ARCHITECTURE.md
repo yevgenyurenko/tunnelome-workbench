@@ -21,6 +21,9 @@
 | `tunnelome_core/ensemble_cli.py` | Ensemble CLI writing `ensemble.json` and `qc_report.json` atomically; writes `qc_report.json` only on rejection. |
 | `tunnelome_core/comparative.py` | Read-only comparative analysis and deterministic JSON/CSV export (`schema_version = "1.1"`): geometric arc lengths (Å), separate preserved stored MOLE distances/radii (`_source_units`), bottleneck cross-parameterisation, radius statistics (`_source_units`), symmetric pairwise centerline matrices, provenance, and QC. |
 | `tunnelome_core/comparative_cli.py` | Comparative CLI exporting `comparative_analysis.json` and five deterministic CSV files. |
+| `tunnelome_gui/data.py` | Task 07A read-only local dataset adapter: bundled synthetic or explicitly configured CYP3A4 root; schema, identity, shared-frame, safe-path and aligned-PDB SHA256 checks. |
+| `tunnelome_gui/server.py` | Loopback-only standard-library HTTP server for comparative JSON and vendored interface assets; no uploads or scientific recalculation. |
+| `tunnelome_gui/static/` | Mol*/Plotly workbench: shared selection/visibility state, molecular presets, exact exported plot arrays, sortable table, provenance and QC presentation. |
 
 ## Data Flow
 

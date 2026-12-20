@@ -25,6 +25,19 @@ python3 -m pip install -e .
 
 Because the package uses only the Python standard library, modules can also be run directly from the repository root without installation (`python3 -m tunnelome_core ...`).
 
+## Interactive Scientific GUI (Task 07A)
+
+Run the local Mol*/Plotly workbench from the repository root:
+
+```bash
+python3 -m tunnelome_gui --port 8000
+# Open http://127.0.0.1:8000/
+```
+
+The self-contained synthetic dataset loads by default. For an authorized, verified local CYP3A4 package, add `--cyp3a4-root /path/to/authorized_fixtures`. Genuine fixtures remain outside Git. The GUI is loopback-only, requires no Node.js/CDN, and uses the unchanged comparative core and schema 1.1 labels. It provides aligned Mol* structures, colored centerlines and bottlenecks, synchronized radius profiles/metrics/heatmap selection, per-tunnel visibility, sorting, provenance and QC.
+
+See [docs/GUI.md](docs/GUI.md) for controls, scientific/unit boundaries, genuine-data setup, and the optional real-browser Playwright audit. Task 07A is a local demonstrator, not the later Task 07B packaged distribution.
+
 ## Reproducible Commands (Self-Contained Synthetic Example)
 
 An original two-structure synthetic ensemble (`9SY1`, `9SY2`; synthetic non-biological data with exact known rigid transforms) is bundled under `examples/synthetic_ensemble/`:
