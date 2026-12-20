@@ -1,0 +1,38 @@
+# Python bytecode and packaging
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Local secrets and environment overrides
+.env
+.env.*
+
+# Editor and OS files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local demonstration outputs
+output/
+comparative_output/
+examples/*/output/
+examples/*/comparative_output/
+
+# Restricted external genuine fixtures and review packages (kept outside Git)
+examples/cyp3a4_ensemble/
+tests/data/
+*.zip
+*.sha256

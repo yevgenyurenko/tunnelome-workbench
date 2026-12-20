@@ -1,0 +1,135 @@
+{
+  "alignment": {
+    "alignment_log": {
+      "origin_path": null,
+      "path": "fixtures/overprot/mapsci/alignment.log",
+      "sha256": "dc18a56d1ef4d603d79e44eb11a55e71b653e1bcb7bcccc1ee3d55bc33866606"
+    },
+    "alignment_matrix": {
+      "origin_path": null,
+      "path": "fixtures/overprot/mapsci/alignment.mat",
+      "sha256": "b8eba26cab0787af0b36711001f88f5f09cea3b97816bebc230e8deb222833f9"
+    },
+    "alignment_pir": {
+      "origin_path": null,
+      "path": "fixtures/overprot/mapsci/alignment.pir",
+      "sha256": "7f4372380f3bf22d230263c045d7eeef3d4b6687b1ed08da6835eaebeacb22eb"
+    },
+    "consensus": {
+      "origin_path": null,
+      "path": "fixtures/overprot/mapsci/consensus.cif",
+      "sha256": "d07af4e5cd2b7fe2ab5bb046f5cb94bc4de1ee61b2435634f57f1fdf377a3275"
+    },
+    "consensus_data_block": "data_consensus",
+    "frame_name": "overprot_aligned",
+    "member_list": {
+      "origin_path": null,
+      "path": "fixtures/overprot/mapsci/mapsci_input.txt",
+      "sha256": "ed5524a98a5dde667a82ccba0613fa02525b538b94f4fef519a3a6390f260234"
+    },
+    "reference_id": "overprot-mapsci-sha256:b8eba26cab0787af0b36711001f88f5f09cea3b97816bebc230e8deb222833f9"
+  },
+  "analysis": {
+    "atom_max_tolerance": 0.0015,
+    "atom_rms_tolerance": 0.001,
+    "cross_member_reference": {
+      "max_rmsd_angstrom": 1.0,
+      "method": "direct_no_fit_matched_ca_rmsd",
+      "min_matched_residues": 6,
+      "note": "Synthetic benchmark QC convention (expected no-fit CA RMSD = 0.25 A across 6 synthetic residues); not biological data."
+    },
+    "layout": "standard",
+    "omit_start": 1.0,
+    "start_boundary": "inclusive"
+  },
+  "association_policy": "require_verified",
+  "ensemble_id": "synthetic-two-structure-demo-v1",
+  "members": [
+    {
+      "aligned_structure": {
+        "origin_path": null,
+        "path": "fixtures/aligned/9SY1_overprot.pdb",
+        "sha256": "af3014f1a982c2b4c88f3e6aa3e82dbc232b7624ec7beb9b22ea826ce84f3a2e"
+      },
+      "chain_id": "A",
+      "domain_id": "9sy1_A_01",
+      "domain_metadata": {
+        "origin_path": null,
+        "path": "fixtures/overprot/domain_info/9sy1_A_01.json",
+        "sha256": "6a295848646eeeb39a2b8c62c8cff51f3ece8a7f0e087e03aaace46728fc7b70"
+      },
+      "member_id": "9sy1_A_01_tunnel_1",
+      "mole_profile": {
+        "origin_path": null,
+        "path": "fixtures/mole/9sy1/tunnel_1.pdb",
+        "sha256": "290d35561bf6d46a36c489713edbcdd2abac1974ffaf725a12a7cd5a005542e4"
+      },
+      "mole_run_evidence": {
+        "origin_path": null,
+        "path": "fixtures/mole/9sy1/complex.py",
+        "sha256": "961ba62f99104131dcf9d7596dc2c91055bac12db6c9b611b6d45cdae1b8e1c7"
+      },
+      "mole_structure": {
+        "origin_path": null,
+        "path": "fixtures/mole/9sy1/tunnel_1_structure.pdb",
+        "sha256": "168f127c6f2cbbb157166f9687cef8d5d4993cb72eb74cae9e0ef823d4f3dcd3"
+      },
+      "pdb_id": "9sy1",
+      "structure": {
+        "origin_path": null,
+        "path": "fixtures/structures/9SY1.pdb",
+        "sha256": "76f86ac8d3072c7290a3022b9b8f6b7ad626c6ac2507b14b773378ece6ce0410"
+      },
+      "transform": {
+        "origin_path": null,
+        "path": "fixtures/overprot/rotations/9sy1_A_01-rotation.json",
+        "sha256": "dfea381e44b9ad6b0b0e18550939e67b7067e1f1c3f8ba28309de1e834869108"
+      },
+      "tunnel_id": "1"
+    },
+    {
+      "aligned_structure": {
+        "origin_path": null,
+        "path": "fixtures/aligned/9SY2_overprot.pdb",
+        "sha256": "c791355c60ec24d0e059627a34c821441c1222bd2d29676668704e58e9897b16"
+      },
+      "chain_id": "A",
+      "domain_id": "9sy2_A_01",
+      "domain_metadata": {
+        "origin_path": null,
+        "path": "fixtures/overprot/domain_info/9sy2_A_01.json",
+        "sha256": "b7d31de7402acabe078f26150dc0266807002f63553b363bfa8cdf214427d4dd"
+      },
+      "member_id": "9sy2_A_01_tunnel_1",
+      "mole_profile": {
+        "origin_path": null,
+        "path": "fixtures/mole/9sy2/tunnel_1.pdb",
+        "sha256": "a2059c373749de8a53b3a0f94568407dc2d1370d669f57944c7e8d2c6f584161"
+      },
+      "mole_run_evidence": {
+        "origin_path": null,
+        "path": "fixtures/mole/9sy2/complex.py",
+        "sha256": "e42e6accc19f6663a146ce55467ed941196d664da8a49f847b18ae3e0491c7f4"
+      },
+      "mole_structure": {
+        "origin_path": null,
+        "path": "fixtures/mole/9sy2/tunnel_1_structure.pdb",
+        "sha256": "6373ea1daed31e45fd0878da8ce0e40c4d83027378e98c7a881fd7c5e6091beb"
+      },
+      "pdb_id": "9sy2",
+      "structure": {
+        "origin_path": null,
+        "path": "fixtures/structures/9SY2.pdb",
+        "sha256": "ad37d14961b9bdbd08c6680cd060e6ddcdd5ad29b484ae9d59590a8756df4f1c"
+      },
+      "transform": {
+        "origin_path": null,
+        "path": "fixtures/overprot/rotations/9sy2_A_01-rotation.json",
+        "sha256": "17d81c4a578c13e099235a29860067d47d038aa694784dfdf793ca059af41a4c"
+      },
+      "tunnel_id": "1"
+    }
+  ],
+  "protein": "SYNTHETIC_DEMO",
+  "schema_version": "1.1"
+}

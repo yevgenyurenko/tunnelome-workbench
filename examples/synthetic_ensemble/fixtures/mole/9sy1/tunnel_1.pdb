@@ -1,0 +1,6 @@
+REMARK 920 Synthetic MOLE-format tunnel profile (not genuine MOLE output)
+HETATM    1  X   TUN H   1     -10.000   5.000  -2.000  0.00  2.40
+HETATM    2  X   TUN H   1      -8.000   5.000  -2.000  2.00  1.60
+HETATM    3  X   TUN H   1      -6.000   5.000  -2.000  4.00  1.35
+HETATM    4  X   TUN H   1      -4.000   5.000  -2.000  6.00  2.10
+HETATM    5  X   TUN H   1      -2.000   5.000  -2.000  8.00  2.80
