@@ -8,13 +8,11 @@
 - **Task 05 / 05F**: Manifest-driven SHA256-pinned ensemble importer, genuine MOLE run-export association validation, cross-entry reuse rejection, and direct no-fit C-alpha reference QC (independently reviewed PASS).
 - **Task 06**: Read-only comparative geometry analysis and deterministic JSON/CSV GUI data exports (independently reviewed PASS pending unit-label clarification).
 - **Task 06G (`v0.1.0-alpha.1`)**: Comparative schema `1.1` unit-label correction, asset/privacy/IP audit, self-contained synthetic benchmark and CI, and private GitHub alpha baseline.
+- **Task 07A / 07B (`v0.1.0-alpha.2`)**: Read-only Mol*/Plotly interactive GUI demonstrator and its downloadable, self-contained package (Windows/Linux launchers, bundled Windows Python runtime, deterministic verified archive, documentation and screenshots).
 
 ## Planned Next Steps (Require Separate Authorization)
 
-1. **Task 07 — Interactive Fixed-Data GUI Demonstrator** *(not started; requires separate authorization)*:
-   - Read-only local browser UI consuming the deterministic schema `1.1` comparative exports (`comparative_analysis.json` and CSVs).
-   - Interactive inspection of ordered raw/aligned tunnel points, radius profiles, bottleneck markers, per-tunnel metrics, pairwise distance/coverage matrices, provenance, association status, and QC warnings.
-   - Strictly no new MOLE/OverProt computation, clustering, consensus inference, statistical inference, SSE classification, or biological-equivalence claims.
+1. **Task 08 — next phase** *(not started; scope requires separate authorization)*: to be defined after independent evaluation of the Task 07B demonstrator.
 
 ## Open Scientific & Governance Gates (Before Any Broader or Public Release)
 

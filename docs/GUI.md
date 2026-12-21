@@ -16,7 +16,7 @@ From the repository root:
 python3 -m tunnelome_gui --host 127.0.0.1 --port 8000
 ```
 
-Open **http://127.0.0.1:8000/**. Add `--open-browser` to request automatic browser opening. Stop with `Ctrl+C`. The server accepts only `127.0.0.1` or `localhost`; it does not expose genuine data on a network interface or upload datasets.
+Open **http://127.0.0.1:8000/**. Add `--open-browser` to request automatic browser opening. In the distributed package (or from this repository root) the same launch is available through `Start_Tunnelome_Workbench.bat` on Windows and `./start_tunnelome_workbench.sh` on Linux. Stop with `Ctrl+C`. The server accepts only `127.0.0.1` or `localhost`; it does not expose genuine data on a network interface or upload datasets.
 
 The original, non-biological **Synthetic benchmark (9SY1/9SY2)** loads by default and is fully self-contained.
 
@@ -88,4 +88,4 @@ python3 -m venv /tmp/tunnelome-gui-test
 
 Omit `--cyp3a4-root` for a self-contained synthetic run, including the unconfigured-genuine error path. The audit starts its own loopback server, exercises actual controls, independently recomputes core metrics, compares exact Plotly arrays, extracts Mol* coordinates, and writes `07A_browser_results.json` plus real interface screenshots. Failures retain `07A_failure.png` and a traceback. Browser dependencies are test-only and are not application runtime requirements.
 
-Task 07B packaging/download distribution is intentionally outside this demonstrator's scope.
+For the downloadable Task 07B demonstrator (launchers, bundled Windows runtime, verified archive), see [INSTALL.md](INSTALL.md), [QUICKSTART.md](QUICKSTART.md) and [TROUBLESHOOTING.md](TROUBLESHOOTING.md).

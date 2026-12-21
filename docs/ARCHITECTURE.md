@@ -1,4 +1,4 @@
-# Architecture — Tunnelome Workbench (`v0.1.0-alpha.1`)
+# Architecture — Tunnelome Workbench (`v0.1.0-alpha.2`)
 
 ## Design Principles
 
@@ -24,6 +24,8 @@
 | `tunnelome_gui/data.py` | Task 07A read-only local dataset adapter: bundled synthetic or explicitly configured CYP3A4 root; schema, identity, shared-frame, safe-path and aligned-PDB SHA256 checks. |
 | `tunnelome_gui/server.py` | Loopback-only standard-library HTTP server for comparative JSON and vendored interface assets; no uploads or scientific recalculation. |
 | `tunnelome_gui/static/` | Mol*/Plotly workbench: shared selection/visibility state, molecular presets, exact exported plot arrays, sortable table, provenance and QC presentation. |
+| `scripts/build_release_package.py` | Task 07B deterministic release builder: tracked-file allowlist, bundled Windows Python 3.11.7 embeddable runtime, fixed-timestamp reproducible ZIP, `SHA256SUMS.txt`. |
+| `Start_Tunnelome_Workbench.bat`, `start_tunnelome_workbench.sh`, `verify_package.py` | One-click launchers (bundled Windows runtime / system Python 3.11+) and extracted-package integrity verifier. |
 
 ## Data Flow
 

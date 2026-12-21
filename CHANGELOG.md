@@ -2,6 +2,25 @@
 
 All notable changes to Tunnelome Workbench are documented in this file.
 
+## [v0.1.0-alpha.2] - 2026-12-21 (Task 07B)
+
+Downloadable, self-contained demonstrator release candidate. All Task 07A GUI functionality and every scientific algorithm are unchanged.
+
+### Added
+- One-click launchers: `Start_Tunnelome_Workbench.bat` (Windows; bundled unmodified Python 3.11.7 embeddable runtime, PSF license, automatic fallback to a system Python 3.11+) and `start_tunnelome_workbench.sh` (Linux; system Python 3.11+ detection). Options pass through; `TUNNELOME_NO_BROWSER=1` suppresses automatic browser opening.
+- Deterministic release builder `scripts/build_release_package.py`: tracked-file allowlist, explicit exclusion of genuine CYP3A4 fixtures, fixed-timestamp reproducible ZIP with `SHA256SUMS.txt`, `PACKAGE_INFO.json` and `runtime/python/RUNTIME_INFO.txt`.
+- Extracted-package verifier `verify_package.py`.
+- Concise English documentation: `docs/INSTALL.md`, `docs/QUICKSTART.md`, `docs/TROUBLESHOOTING.md`; fresh actual application screenshots `docs/assets/07B_workbench_synthetic.png` and `docs/assets/07B_provenance_synthetic.png`.
+- `tests/test_packaging.py`: version consistency, launcher, release-allowlist safety and checksum-verifier tests.
+
+### Changed
+- Version `0.1.0-alpha.1` -> `0.1.0-alpha.2` (PEP 440 `0.1.0a2`) in `pyproject.toml`, `tunnelome_gui.__version__`, README, docs and changelog.
+- `.gitattributes` enforces CRLF for `.bat` and LF for `.sh`.
+
+### Unchanged
+- Zero changes under `tunnelome_core/`; GUI scientific behaviour, comparative schema `1.1`, vendored Mol* 4.18.0 and Plotly.js 2.35.3 and all Task 07A tests remain unchanged.
+- Genuine CYP3A4 fixtures and the genuine screenshot remain excluded from GitHub and from the distributed package.
+
 ## [v0.1.0-alpha.1] - 2026-12-20 (Task 06G)
 
 First private GitHub baseline (`tunnelome-workbench`, PEP 440 package version `0.1.0a1`).

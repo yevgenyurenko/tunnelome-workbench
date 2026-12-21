@@ -1,9 +1,9 @@
-# Tunnelome Workbench (`v0.1.0-alpha.1`)
+# Tunnelome Workbench (`v0.1.0-alpha.2`)
 
-Read-only, standard-library Python scientific core and CLI suite for provenance-pinned protein tunnel profile parsing, OverProt rigid-body coordinate transformation, manifest-driven ensemble import, tunnel–structure association verification, and deterministic comparative geometry export.
+Read-only, standard-library Python scientific core and CLI suite for provenance-pinned protein tunnel profile parsing, OverProt rigid-body coordinate transformation, manifest-driven ensemble import, tunnel–structure association verification, and deterministic comparative geometry export — with a local Mol*/Plotly interactive workbench (`tunnelome_gui/`) and a downloadable, self-contained demonstrator package.
 
 > **Private Alpha Baseline — No Public License Selected**
-> This repository is an internal private alpha baseline (`v0.1.0-alpha.1`, PEP 440 `0.1.0a1`). No open-source or public license has been selected; redistribution rights and collaborator licensing remain pending explicit agreement.
+> This repository is an internal private alpha baseline (`v0.1.0-alpha.2`, PEP 440 `0.1.0a2`). No open-source or public license has been selected; redistribution rights and collaborator licensing remain pending explicit agreement.
 
 ## Scope and Scientific Boundaries
 
@@ -25,6 +25,15 @@ python3 -m pip install -e .
 
 Because the package uses only the Python standard library, modules can also be run directly from the repository root without installation (`python3 -m tunnelome_core ...`).
 
+## Downloadable Demonstrator (Task 07B, `v0.1.0-alpha.2`)
+
+The distributable archive adds one-click launchers to the Task 07A workbench:
+
+- **Windows 10/11 (x64):** extract and double-click `Start_Tunnelome_Workbench.bat`. A bundled, unmodified Python 3.11.7 embeddable runtime is used automatically — no Python, Node.js or Conda installation is required.
+- **Linux:** extract and run `./start_tunnelome_workbench.sh` (system Python 3.11+; standard library only).
+
+Both launchers live at this repository root, forward normal `tunnelome_gui` options (for example `--port 8010` or `--cyp3a4-root <dir>`) and honour `TUNNELOME_NO_BROWSER=1`. See [docs/INSTALL.md](docs/INSTALL.md), [docs/QUICKSTART.md](docs/QUICKSTART.md) and [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md). The release archive is built deterministically by `scripts/build_release_package.py` (tracked-file allowlist, fixed timestamps, `SHA256SUMS.txt`) and checked with `verify_package.py`. Genuine CYP3A4 fixtures are **not** part of the package (redistribution permission is not established); authorized collaborators load them separately via `--cyp3a4-root`.
+
 ## Interactive Scientific GUI (Task 07A)
 
 Run the local Mol*/Plotly workbench from the repository root:
@@ -36,7 +45,7 @@ python3 -m tunnelome_gui --port 8000
 
 The self-contained synthetic dataset loads by default. For an authorized, verified local CYP3A4 package, add `--cyp3a4-root /path/to/authorized_fixtures`. Genuine fixtures remain outside Git. The GUI is loopback-only, requires no Node.js/CDN, and uses the unchanged comparative core and schema 1.1 labels. It provides aligned Mol* structures, colored centerlines and bottlenecks, synchronized radius profiles/metrics/heatmap selection, per-tunnel visibility, sorting, provenance and QC.
 
-See [docs/GUI.md](docs/GUI.md) for controls, scientific/unit boundaries, genuine-data setup, and the optional real-browser Playwright audit. Task 07A is a local demonstrator, not the later Task 07B packaged distribution.
+See [docs/GUI.md](docs/GUI.md) for controls, scientific/unit boundaries, genuine-data setup, and the optional real-browser Playwright audit. The packaged download-and-run demonstrator is described above (Task 07B).
 
 ## Reproducible Commands (Self-Contained Synthetic Example)
 
@@ -94,4 +103,7 @@ See [docs/EXTERNAL_FIXTURES.md](docs/EXTERNAL_FIXTURES.md) for full details on e
 - `docs/ROADMAP.md`: project phases, completed milestones, and open scientific/licensing gates
 - `docs/EXTERNAL_FIXTURES.md`: reproducibility guide for excluded genuine CYP3A4 fixtures
 - `CHANGELOG.md`: version and milestone history
+- `tunnelome_gui/`: loopback-only local workbench server, dataset loader and vendored static interface
+- `scripts/build_release_package.py`: deterministic Task 07B release builder (allowlist, bundled Windows runtime, ZIP + SHA256SUMS)
+- `Start_Tunnelome_Workbench.bat`, `start_tunnelome_workbench.sh`, `verify_package.py`: launchers and extracted-package verifier
 - `.github/workflows/ci.yml`: GitHub Actions CI for Python 3.11 and 3.12

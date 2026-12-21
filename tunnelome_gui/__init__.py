@@ -3,4 +3,4 @@
 from .data import DatasetError, DatasetLoader
 
 __all__ = ["DatasetError", "DatasetLoader"]
-__version__ = "0.1.0a1"
+__version__ = "0.1.0a2"
