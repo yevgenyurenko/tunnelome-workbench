@@ -5,3 +5,51 @@
 .plot-panel{height:315px;flex:none}.plot{height:229px}.axis-note{font-size:9px;color:var(--muted);padding:5px 12px 8px;border-top:1px solid #edf1f2}.heatmap-panel{height:316px;flex:none}.heatmap{height:205px}.pair-readout{font-size:9px;color:#4d626b;min-height:25px;padding:6px 12px 0;font-variant-numeric:tabular-nums}.caveat{font-size:9px;color:#9a6018;background:#fff8e9;padding:6px 12px;margin-top:3px}.selection-panel{flex:1;min-height:154px;padding-bottom:11px}.selection-panel .panel-header{min-height:46px;padding-top:8px;padding-bottom:8px}.selected-color{width:11px;height:28px;border-radius:3px;background:#dce4e7}#selected-details{margin:8px 13px;font-size:9px}#selected-details div{display:flex;justify-content:space-between;gap:10px;padding:3px 0}#selected-details dt{color:var(--muted)}#selected-details dd{margin:0;text-align:right;max-width:225px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}.selection-panel .button{width:calc(100% - 26px);margin:0 13px;height:29px;font-size:9px}.app-footer{height:30px;border-top:1px solid var(--line);background:#fff;display:flex;align-items:center;justify-content:space-between;padding:0 18px;color:#74858d;font-size:9px}.app-footer span:first-child:before{content:"";display:inline-block;width:5px;height:5px;background:var(--green);border-radius:50%;margin-right:6px}dialog{width:min(680px,85vw);max-height:82vh;border:0;border-radius:9px;padding:0;box-shadow:0 25px 80px #0c222c55;color:var(--ink)}dialog::backdrop{background:#0b202a99;backdrop-filter:blur(3px)}.dialog-header{display:flex;align-items:center;justify-content:space-between;padding:20px 22px;border-bottom:1px solid var(--line)}.dialog-header h2{font:24px Georgia,serif}.dialog-content{padding:20px 22px;overflow:auto;max-height:calc(82vh - 87px);line-height:1.55;font-size:12px}.dialog-content h3{font-size:11px;text-transform:uppercase;letter-spacing:.7px;margin:18px 0 7px;color:var(--teal)}.dialog-content h3:first-child{margin-top:0}.dialog-content p{margin:7px 0;color:#4d626c}.dialog-content dl{display:grid;grid-template-columns:150px 1fr;gap:6px 12px;margin:10px 0}.dialog-content dt{color:var(--muted)}.dialog-content dd{margin:0;overflow-wrap:anywhere}.dialog-content code{font-size:10px;background:#f1f5f5;padding:2px 4px;border-radius:3px;overflow-wrap:anywhere}.dialog-content .scope-warning{border-left:3px solid #d08b2e;background:#fff8ea;padding:10px 12px}.dialog-content ul{padding-left:18px;color:#4d626c}.provenance-files{width:100%;font-size:10px}.provenance-files td,.provenance-files th{padding:6px;border-bottom:1px solid var(--line);white-space:normal;overflow-wrap:anywhere}.provenance-files th{background:#f5f8f8}.js-plotly-plot .plotly .modebar{right:5px!important;top:2px!important}.js-plotly-plot .plotly .modebar-btn{font-size:12px!important;padding:3px!important}
 @media(max-width:1250px){.workspace{grid-template-columns:224px minmax(440px,1fr) 330px;gap:9px;padding:10px}.app-header{padding:0 16px;gap:16px}.brand{min-width:180px}.dataset-controls select{min-width:235px}.header-badges .badge:not(.local){display:none}.plot-panel{height:300px}.plot{height:214px}.heatmap-panel{height:303px}.heatmap{height:192px}}
 @media(max-height:850px){.workspace{min-height:690px}.dataset-summary{padding-top:12px;padding-bottom:10px}.summary-stats{margin-top:8px;padding-top:8px}.display-section{padding-top:9px}.toggle-row{padding:5px 1px}.validation-card{display:none}.metrics-panel{height:225px}.table-wrap{height:171px}.plot-panel{height:280px}.plot{height:196px}.heatmap-panel{height:278px}.heatmap{height:168px}.selection-panel{min-height:145px}.panel-header{min-height:46px}}
+
+/* v0.1.0-alpha.3 — Task 08 readability and compact scientific layout corrections */
+.brand div span{font-size:11px;letter-spacing:2px}
+.eyebrow{font-size:11px;letter-spacing:1px}
+.badge,.unit-badge{font-size:11px}
+.small{font-size:11px}
+.status-badge{font-size:11px}
+.summary-stats span{font-size:11px}
+.text-button{font-size:11px}
+.tunnel-copy small{font-size:11px}
+.reference-lock strong,.reference-lock small{font-size:11px}
+.reference-lock .lock{font-size:11px}
+.viewer-actions .button{font-size:11px}
+.validation-card strong,.validation-card p{font-size:11px}
+.selection-chip,.viewport-legend{font-size:11px}
+table,th,th em,td,.table-qc{font-size:11px}
+.axis-note,.pair-readout,.caveat,#selected-details,.selection-panel .button,.app-footer{font-size:11px}
+.dialog-content code,.provenance-files{font-size:11px}
+.setup-hint{font-size:11px;line-height:1.35;color:#8a5a12;background:#fff8e9;border-left:3px solid #d08b2e;border-radius:3px;padding:6px 8px;margin-top:9px}
+.workspace{height:calc(100vh - 98px);min-height:0;overflow:hidden}
+.analytics{overflow:hidden}
+.metrics-panel{height:auto;flex:none}
+.table-wrap{height:auto;max-height:240px;overflow:auto}
+td{padding:6px 9px}
+th button{padding:8px 9px}
+#selected-details{margin:6px 12px;line-height:1.25}
+#selected-details div{padding:2px 0}
+.selection-panel .button{height:30px}
+.app-footer{height:30px;flex:none}
+@media(max-height:850px){
+  .workspace{height:calc(100vh - 98px);min-height:0;padding:10px 14px}
+  .center-stage,.analytics{gap:10px}
+  .viewport-panel{min-height:300px}
+  .metrics-panel{height:auto}
+  .table-wrap{height:auto;max-height:210px}
+  .plot-panel{height:194px}
+  .plot{height:122px}
+  .heatmap-panel{height:256px}
+  .heatmap{height:158px}
+  .pair-readout{min-height:20px;padding:3px 12px 0}
+  .caveat{padding:3px 10px;margin-top:2px}
+  .axis-note{padding:3px 12px 5px}
+  .selection-panel{min-height:180px;padding-bottom:6px}
+  .panel-header{min-height:42px}
+  #selected-details{margin:5px 12px;line-height:1.2}
+  #selected-details div{padding:1px 0}
+  .selection-panel .button{height:28px}
+}

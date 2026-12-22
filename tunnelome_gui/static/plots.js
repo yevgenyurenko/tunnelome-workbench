@@ -71,10 +71,18 @@ export async function renderHeatmap(element, analysis, colors, selectedId, onPai
     { ...common, type: 'rect', x0: selectedIndex - 0.5, x1: selectedIndex + 0.5, y0: -0.5, y1: ids.length - 0.5 },
     { ...common, type: 'rect', x0: -0.5, x1: ids.length - 0.5, y0: selectedIndex - 0.5, y1: selectedIndex + 0.5 },
   ];
+  const compact = (element.clientHeight || 205) < 160;
+  const margin = compact ? { l: 54, r: 10, t: 6, b: 44 } : { l: 62, r: 13, t: 9, b: 63 };
+  const availableWidth = Math.max((element.clientWidth || 375) - margin.l - margin.r, 40);
+  const availableHeight = Math.max((element.clientHeight || 205) - margin.t - margin.b, 40);
+  const side = Math.max(Math.min(availableWidth, availableHeight), 20);
+  const xFraction = Math.min(1, side / availableWidth);
+  const yFraction = Math.min(1, side / availableHeight);
+  const centered = fraction => [(1 - fraction) / 2, 1 - (1 - fraction) / 2];
   const layout = {
-    font: FONT, paper_bgcolor: '#fff', margin: { l: 62, r: 13, t: 9, b: 63 }, shapes,
-    xaxis: { side: 'bottom', tickangle: -35, fixedrange: true, constrain: 'domain' },
-    yaxis: { autorange: 'reversed', fixedrange: true, scaleanchor: 'x', constrain: 'domain' },
+    font: FONT, paper_bgcolor: '#fff', margin, shapes,
+    xaxis: { side: 'bottom', tickangle: -35, fixedrange: true, domain: centered(xFraction) },
+    yaxis: { autorange: 'reversed', fixedrange: true, domain: centered(yFraction) },
   };
   await window.Plotly.react(element, [trace], layout, CONFIG);
   element.removeAllListeners('plotly_click');

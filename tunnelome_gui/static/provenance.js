@@ -35,7 +35,12 @@ export function showHelp(catalog) {
   const cyp = catalog?.datasets.find(item => item.id === 'cyp3a4');
   openDialog('Local scientific workbench', 'ABOUT TASK 07A', `
     <h3>Purpose</h3><p>Explore validated comparative schema 1.1 exports and their corresponding final aligned structures. Mol* renders the molecular scene; Plotly.js displays the exported radius profiles and pairwise geometry. Selection is synchronized across views.</p>
-    <h3>Launch</h3><p><code>python3 -m tunnelome_gui</code></p><p>For authorized local CYP3A4 data:</p><p><code>python3 -m tunnelome_gui --cyp3a4-root /path/to/authorized_fixtures</code></p><p>${escapeHtml(cyp?.reason || 'Configure the genuine fixture root to enable CYP3A4.')}</p>
+    <h3>Launch</h3><p><code>python3 -m tunnelome_gui</code></p>
+    <p>Windows demonstrator with authorized local CYP3A4 data:</p>
+    <p><code>Start_Tunnelome_Workbench.bat --cyp3a4-root C:\\path\\to\\extracted_Task06_package</code></p>
+    <p>Linux (repository or extracted package):</p><p><code>python3 -m tunnelome_gui --cyp3a4-root /path/to/authorized_fixtures</code></p>
+    <p>The same root can be supplied through <code>TUNNELOME_EXTERNAL_FIXTURES_DIR</code> before launching. Genuine fixtures are never bundled; the loader validates schema 1.1, shared frame and every SHA256 before displaying data.</p>
+    <p>${escapeHtml(cyp?.reason || 'Configure the genuine fixture root to enable CYP3A4.')}</p>
     <h3>Scientific conventions</h3><ul><li>Geometric coordinates, arc lengths and Hausdorff distances: ångströms (Å).</li><li>MOLE stored distances and radii: unverified source units, preserved verbatim.</li><li>Bottlenecks: existing core configuration and point indices; diamonds mark their positions.</li><li>Rendering uses standard PDB transport at 0.001 Å coordinate precision; full-precision exported values remain in plots, tables and provenance.</li></ul>
     <p class="scope-warning">Geometric similarity is not biological equivalence. No tunnel detection, alignment, clustering, consensus inference, statistical inference, or unit conversion is performed.</p>
     <h3>Local-only operation</h3><p>The Python server binds to loopback and serves vendored open-source assets. It does not upload datasets. Restricted genuine fixtures are never included in the Git repository.</p>`);

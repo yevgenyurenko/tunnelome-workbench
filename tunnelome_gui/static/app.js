@@ -29,6 +29,17 @@ function hideNotice() { $('notice').hidden = true; }
 function populateCatalog() {
   $('dataset-select').innerHTML = state.catalog.datasets.map(item => `<option value="${item.id}">${item.label}${item.available ? '' : ' — setup required'}</option>`).join('');
   $('dataset-select').value = 'synthetic';
+  const genuine = state.catalog.datasets.find(item => item.id === 'cyp3a4');
+  const hint = $('genuine-setup-hint');
+  if (hint) {
+    if (genuine && !genuine.available) {
+      hint.textContent = 'Genuine CYP3A4 data is not bundled. Launch with --cyp3a4-root <extracted Task 06 folder> to enable it locally (see ? Help).';
+      hint.hidden = false;
+    } else {
+      hint.textContent = '';
+      hint.hidden = true;
+    }
+  }
 }
 function setLoading(loading) {
   state.loading = loading;

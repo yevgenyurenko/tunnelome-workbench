@@ -9,10 +9,11 @@
 - **Task 06**: Read-only comparative geometry analysis and deterministic JSON/CSV GUI data exports (independently reviewed PASS pending unit-label clarification).
 - **Task 06G (`v0.1.0-alpha.1`)**: Comparative schema `1.1` unit-label correction, asset/privacy/IP audit, self-contained synthetic benchmark and CI, and private GitHub alpha baseline.
 - **Task 07A / 07B (`v0.1.0-alpha.2`)**: Read-only Mol*/Plotly interactive GUI demonstrator and its downloadable, self-contained package (Windows/Linux launchers, bundled Windows Python runtime, deterministic verified archive, documentation and screenshots).
+- **Task 08 (`v0.1.0-alpha.3`)**: Targeted release corrections from Task 07C acceptance testing — reliable fitted-scene camera reset, clean 1366×768 layout/footer, 11 px minimum typography, fully visible metrics table, actionable occupied-port and sanitized SHA-256 validation diagnostics, genuine-data setup discoverability, refreshed package and quick-start documentation.
 
 ## Planned Next Steps (Require Separate Authorization)
 
-1. **Task 08 — next phase** *(not started; scope requires separate authorization)*: to be defined after independent evaluation of the Task 07B demonstrator.
+1. **Task 08 – complete** (`v0.1.0-alpha.3`, see above). No further development is authorized beyond Task 08; future scope requires separate authorization.
 
 ## Open Scientific & Governance Gates (Before Any Broader or Public Release)
 

@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import mimetypes
+import os
+import sys
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -19,6 +22,9 @@ STATIC_ROOT = Path(__file__).resolve().parent / "static"
 
 class WorkbenchHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
+    # Windows sockets allow a silent double-bind with SO_REUSEADDR; disable reuse
+    # there so an occupied port fails loudly with an actionable diagnostic.
+    allow_reuse_address = os.name != "nt"
 
 
 class WorkbenchRequestHandler(BaseHTTPRequestHandler):
@@ -123,9 +129,27 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: list[str] | None = None) -> None:
+def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    server = create_server(args.host, args.port, external_root=args.cyp3a4_root)
+    try:
+        server = create_server(args.host, args.port, external_root=args.cyp3a4_root)
+    except OSError as exc:
+        port_busy = exc.errno in {errno.EADDRINUSE, 10048, 10013} or "already in use" in str(exc).lower()
+        if port_busy:
+            print(
+                f"ERROR: port {args.port} on {args.host} is already in use "
+                f"(another Tunnelome Workbench window or program is listening).",
+                file=sys.stderr,
+            )
+            print(
+                f"Close the other program or start on a different port, for example: "
+                f"Start_Tunnelome_Workbench.bat --port {args.port + 1}",
+                file=sys.stderr,
+            )
+        else:
+            print(f"ERROR: could not start Tunnelome Workbench on {args.host}:{args.port}: {exc}", file=sys.stderr)
+        print("See docs/TROUBLESHOOTING.md for guidance.", file=sys.stderr)
+        return 2
     url = f"http://{args.host}:{server.server_address[1]}/"
     print("Tunnelome Workbench — local scientific GUI")
     print(f"Serving loopback only at {url}")
@@ -138,3 +162,4 @@ def main(argv: list[str] | None = None) -> None:
         print("\nStopping Tunnelome Workbench.")
     finally:
         server.server_close()
+    return 0

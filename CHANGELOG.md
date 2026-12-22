@@ -2,6 +2,27 @@
 
 All notable changes to Tunnelome Workbench are documented in this file.
 
+## [v0.1.0-alpha.3] - 2026-12-22 (Task 08)
+
+Targeted release corrections addressing every finding from Task 07C acceptance testing. All scientific algorithms, comparative schema `1.1`, numerical outputs, provenance, coordinate-frame safeguards and offline operation are unchanged.
+
+### Fixed
+- **Camera reset (Task 07C P1-1)**: `Reset camera` now restores a deterministic fitted whole-scene snapshot using the Mol* camera snapshot API (`camera.getInvariantFocus(...)` + `requestCameraReset({snapshot, durationMs})`). The fitted snapshot is recomputed on every dataset load, so rotation/zoom/focus and dataset reloads always have a reliable fitted baseline.
+- **1366×768 layout overlap (P2-1)**: workspace height derives from the viewport so the footer is always in normal flow; compact short-height panel metrics keep the Synchronized Selection panel inside the viewport at 1366×768 with no footer overlap.
+- **Typography readability (P2-2)**: all application text is now at least 11 px (previously 7–10 px annotations, unit badges, table headers/cells, selection details and footer); compact spacing preserves the dense scientific layout.
+- **Metrics table visibility (P2-3)**: the Tunnel metrics table auto-sizes up to its scroll cap with compact rows, so all five CYP3A4 rows are visible without internal scrolling at 1920×1080 and 1366×768 while the 3D viewport keeps its size.
+- **Occupied-port diagnostics (P3-1)**: the Windows server no longer silently double-binds; a busy port prints an actionable `ERROR: port ... is already in use` message with a `--port` example and exits with code 2.
+- **Validation error detail (P3-2)**: dataset loader errors now surface the sanitized core validation reason, including the affected relative file and expected/actual SHA-256 mismatch, while remaining fail-closed with no partial dataset.
+- **Genuine-data discoverability (P3-3)**: the catalog reason, Help dialog and a visible sidebar hint when unconfigured now include the exact Windows (`Start_Tunnelome_Workbench.bat --cyp3a4-root ...`) and Linux commands; validation and redistribution restrictions are unchanged.
+
+### Changed
+- Version `0.1.0-alpha.2` -> `0.1.0-alpha.3` (PEP 440 `0.1.0a3`) in `pyproject.toml`, `tunnelome_gui.__version__`, launchers, README, docs and release builder.
+- Updated English quick-start/install/troubleshooting documentation and refreshed bundled synthetic/provenance screenshots.
+
+### Unchanged
+- Zero changes under `tunnelome_core/`; comparative schema `1.1`, Mol* 4.18.0, Plotly.js 2.35.3, loopback-only/offline operation and all existing tests remain.
+- Genuine CYP3A4 fixtures remain excluded from the repository and downloadable package.
+
 ## [v0.1.0-alpha.2] - 2026-12-21 (Task 07B)
 
 Downloadable, self-contained demonstrator release candidate. All Task 07A GUI functionality and every scientific algorithm are unchanged.

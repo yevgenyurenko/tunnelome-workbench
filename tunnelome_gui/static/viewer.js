@@ -69,7 +69,57 @@ export class MolecularViewport {
         bottleneckPdb: markerPdb,
       });
     }
-    this.resetCamera();
+    this.fitCamera(false);
+  }
+
+  computeSceneSphere() {
+    const min = [Infinity, Infinity, Infinity];
+    const max = [-Infinity, -Infinity, -Infinity];
+    let count = 0;
+    for (const record of this.records) {
+      for (const unit of record.structureData.units) {
+        const conformation = unit.conformation;
+        for (let i = 0; i < unit.elements.length; i++) {
+          const element = unit.elements[i];
+          const x = conformation.x(element);
+          const y = conformation.y(element);
+          const z = conformation.z(element);
+          if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
+          if (x < min[0]) min[0] = x;
+          if (y < min[1]) min[1] = y;
+          if (z < min[2]) min[2] = z;
+          if (x > max[0]) max[0] = x;
+          if (y > max[1]) max[1] = y;
+          if (z > max[2]) max[2] = z;
+          count++;
+        }
+      }
+    }
+    if (!count) return { center: [0, 0, 0], radius: 10 };
+    const center = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
+    let maxDistanceSq = 0;
+    for (const record of this.records) {
+      for (const unit of record.structureData.units) {
+        const conformation = unit.conformation;
+        for (let i = 0; i < unit.elements.length; i++) {
+          const element = unit.elements[i];
+          const dx = conformation.x(element) - center[0];
+          const dy = conformation.y(element) - center[1];
+          const dz = conformation.z(element) - center[2];
+          const d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 > maxDistanceSq) maxDistanceSq = d2;
+        }
+      }
+    }
+    return { center, radius: Math.max(Math.sqrt(maxDistanceSq) * 1.02, 0.5) };
+  }
+
+  fitCamera(animate = true) {
+    if (!this.plugin?.canvas3d) return;
+    const { center, radius } = this.computeSceneSphere();
+    const snapshot = this.plugin.canvas3d.camera.getInvariantFocus(center, radius, [0, 1, 0], [0, 0, 1]);
+    this.fittedSnapshot = snapshot;
+    this.plugin.canvas3d.requestCameraReset({ snapshot, durationMs: animate ? 250 : 0 });
   }
 
   register(tunnelId, kind, preset) {
@@ -127,7 +177,12 @@ export class MolecularViewport {
   }
 
   resetCamera() {
-    this.plugin?.managers.camera.reset();
+    if (!this.plugin?.canvas3d) return;
+    if (this.fittedSnapshot) {
+      this.plugin.canvas3d.requestCameraReset({ snapshot: this.fittedSnapshot, durationMs: 250 });
+    } else {
+      this.fitCamera(true);
+    }
   }
 
   focus(tunnelId) {

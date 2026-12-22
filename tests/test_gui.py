@@ -76,6 +76,61 @@ class DatasetLoaderTests(unittest.TestCase):
             self.loader.load("unknown")
         self.assertEqual(caught.exception.status, 404)
 
+    def test_unconfigured_catalog_guidance_names_windows_and_linux_commands(self) -> None:
+        reason = self.loader.catalog()["datasets"][1]["reason"]
+        self.assertIn("Start_Tunnelome_Workbench.bat --cyp3a4-root", reason)
+        self.assertIn("start_tunnelome_workbench.sh --cyp3a4-root", reason)
+        self.assertIn("TUNNELOME_EXTERNAL_FIXTURES_DIR", reason)
+
+    def test_tampered_fixture_error_is_sanitized_and_names_file_and_sha256(self) -> None:
+        import tempfile
+
+        def first_pdb_paths(node):
+            if isinstance(node, dict):
+                path = node.get("path")
+                if isinstance(path, str) and path.endswith(".pdb"):
+                    yield path
+                for value in node.values():
+                    yield from first_pdb_paths(value)
+            elif isinstance(node, list):
+                for value in node:
+                    yield from first_pdb_paths(value)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            target_dir = root / "examples" / "cyp3a4_ensemble"
+            import shutil
+
+            shutil.copytree(REPO_ROOT / "examples" / "synthetic_ensemble", target_dir)
+            manifest = json.loads((target_dir / "manifest.json").read_text(encoding="utf-8"))
+            changed = None
+            for relative in first_pdb_paths(manifest):
+                candidate = target_dir / relative
+                if not candidate.is_file():
+                    continue
+                lines = candidate.read_bytes().split(b"\n")
+                for index, line in enumerate(lines):
+                    if line.startswith(b"ATOM") and len(line) > 30:
+                        replacement = b"9" if line[30:31] != b"9" else b"8"
+                        lines[index] = line[:30] + replacement + line[31:]
+                        candidate.write_bytes(b"\n".join(lines))
+                        changed = relative
+                        break
+                if changed:
+                    break
+            self.assertIsNotNone(changed)
+            loader = DatasetLoader(REPO_ROOT, root)
+            with self.assertRaises(DatasetError) as caught:
+                loader.load("cyp3a4")
+            message = str(caught.exception)
+            self.assertIn("SHA256 mismatch", message)
+            self.assertIn(changed, message)
+            self.assertIn("expected", message)
+            self.assertIn("got", message)
+            self.assertIn("no partial dataset was loaded", message)
+            self.assertNotIn(str(root), message)
+            self.assertNotIn(temporary, message)
+
 
 class GenuineDatasetTests(unittest.TestCase):
     def test_authorized_cyp3a4_payload_and_numerics(self) -> None:
@@ -137,8 +192,39 @@ class HttpApplicationTests(unittest.TestCase):
             html = response.read().decode("utf-8")
         self.assertIn("Tunnelome Workbench", html)
         self.assertIn("/static/vendor/molstar/molstar.js", html)
+        self.assertIn('id="genuine-setup-hint"', html)
         with urllib.request.urlopen(self.base + "/static/app.js", timeout=10) as response:
-            self.assertEqual(response.status, 200)
+            app_js = response.read().decode("utf-8")
+        self.assertEqual(response.status, 200)
+        self.assertIn("genuine-setup-hint", app_js)
+        with urllib.request.urlopen(self.base + "/static/provenance.js", timeout=10) as response:
+            provenance_js = response.read().decode("utf-8")
+        self.assertIn("Start_Tunnelome_Workbench.bat --cyp3a4-root", provenance_js)
+        self.assertIn("TUNNELOME_EXTERNAL_FIXTURES_DIR", provenance_js)
+
+    def test_occupied_port_returns_actionable_diagnostic(self) -> None:
+        import contextlib
+        import io
+        import socket
+
+        from tunnelome_gui import server as gui_server
+
+        blocker = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        blocker.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        blocker.bind(("127.0.0.1", 0))
+        blocker.listen(1)
+        port = blocker.getsockname()[1]
+        captured = io.StringIO()
+        try:
+            with contextlib.redirect_stderr(captured):
+                code = gui_server.main(["--port", str(port)])
+        finally:
+            blocker.close()
+        message = captured.getvalue()
+        self.assertEqual(code, 2, message)
+        self.assertIn("already in use", message)
+        self.assertIn("--port", message)
+        self.assertIn("TROUBLESHOOTING.md", message)
 
 
 if __name__ == "__main__":

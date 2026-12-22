@@ -1,17 +1,17 @@
-# Installation — Tunnelome Workbench Demonstrator (`v0.1.0-alpha.2`)
+# Installation — Tunnelome Workbench Demonstrator (`v0.1.0-alpha.3`)
 
 Tunnelome Workbench is a read-only, loopback-only local scientific viewer. The downloadable demonstrator is self-contained: **no Node.js, npm, Conda, Python package installation, API key, paid service or internet connection is required** once extracted. Windows uses the bundled Python runtime; Linux uses a standard Python 3.11+ interpreter (standard library only).
 
 ## 1. Verify the download (recommended)
 
-From the extracted `Tunnelome_Workbench_v0.1.0-alpha.2` folder:
+From the extracted `Tunnelome_Workbench_v0.1.0-alpha.3` folder:
 
 ```bash
 python3 verify_package.py
 # equivalent on Linux:  sha256sum -c SHA256SUMS.txt
 ```
 
-Expected output: `PACKAGE VERIFIED: <N>/<N> listed files match SHA256SUMS.txt; zero mismatches`. The SHA256 of the ZIP itself is published next to the download (`Tunnelome_Workbench_v0.1.0-alpha.2_Demonstrator.zip.sha256`).
+Expected output: `PACKAGE VERIFIED: <N>/<N> listed files match SHA256SUMS.txt; zero mismatches`. The SHA256 of the ZIP itself is published next to the download (`Tunnelome_Workbench_v0.1.0-alpha.3_Demonstrator.zip.sha256`).
 
 ## 2. Windows 10/11 (64-bit) — nothing to install
 
@@ -19,6 +19,8 @@ Expected output: `PACKAGE VERIFIED: <N>/<N> listed files match SHA256SUMS.txt; z
 2. Double-click **`Start_Tunnelome_Workbench.bat`**.
 3. The launcher uses the bundled, unmodified Python 3.11.7 embeddable runtime (`runtime\python\`, PSF license) and opens **http://127.0.0.1:8000/** in your default browser.
 4. Stop the server with `Ctrl+C` in the console window or by closing that window.
+
+If the port is already occupied, the launcher prints `ERROR: port 8000 on 127.0.0.1 is already in use` with a `--port` example and exits with code 2; close the other instance or choose another port. The interface is verified at 1366×768 and 1920×1080 with all text at 11 px or larger.
 
 If the `runtime\` folder is missing, the launcher automatically falls back to a system Python 3.11+ (`py -3.x` or `python`) and prints instructions if neither exists. Options are forwarded: `Start_Tunnelome_Workbench.bat --port 8010`. Set `TUNNELOME_NO_BROWSER=1` to suppress automatic browser opening.
 

@@ -2,7 +2,7 @@
 
 ## Why Genuine Scientific Fixtures Are Excluded from Git
 
-This private alpha repository (`tunnelome-workbench`, `v0.1.0-alpha.2`) intentionally excludes all genuine biological structure files, third-party tool outputs, unpublished derived datasets, and local manifests containing personal filesystem paths:
+This private alpha repository (`tunnelome-workbench`, `v0.1.0-alpha.3`) intentionally excludes all genuine biological structure files, third-party tool outputs, unpublished derived datasets, and local manifests containing personal filesystem paths:
 
 | Excluded Asset Group | Reason for Exclusion | Authorized Archive Location |
 |---|---|---|

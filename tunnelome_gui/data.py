@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +22,39 @@ class DatasetError(RuntimeError):
         super().__init__(message)
         self.status = status
         self.code = code
+
+
+_LOCAL_PATH_PATTERN = re.compile(r"(?:[A-Za-z]:[\\/][^\s'\";,)]+|/(?:home|mnt|Users|tmp)/[^\s'\";,)]+)")
+
+
+def _sanitize_validation_text(text: object, directory: Path) -> str:
+    """Return a single-line, path-sanitized validation detail safe for the UI."""
+    value = str(text or "")
+    root = str(directory)
+    value = value.replace(root + os.sep, "").replace(root, "<authorized_fixtures>")
+    value = _LOCAL_PATH_PATTERN.sub("<local-path>", value)
+    value = " ".join(value.split())
+    if len(value) > 400:
+        value = value[:397] + "..."
+    return value
+
+
+def _validation_detail(exc: Exception, directory: Path) -> str:
+    """Extract specific sanitized reasons (file + SHA256 mismatch etc.) from core validation errors."""
+    report = getattr(exc, "report", None)
+    reasons: list[str] = []
+    if isinstance(report, dict):
+        for item in report.get("rejected_inputs", []) or []:
+            if isinstance(item, dict) and item.get("reason"):
+                reasons.append(str(item["reason"]))
+    if not reasons:
+        reasons.append(str(exc))
+    details: list[str] = []
+    for reason in reasons:
+        sanitized = _sanitize_validation_text(reason, directory)
+        if sanitized and sanitized not in details:
+            details.append(sanitized)
+    return "; ".join(details[:3]) or "validation failed"
 
 
 class DatasetLoader:
@@ -47,13 +81,16 @@ class DatasetLoader:
         cyp_dir = self._cyp3a4_dir()
         if self.external_root is None:
             reason = (
-                "Not configured. Start with --cyp3a4-root /path/to/authorized_fixtures "
+                "Not configured. Genuine CYP3A4 fixtures are not bundled with the application. "
+                "Windows: Start_Tunnelome_Workbench.bat --cyp3a4-root C:\\path\\to\\extracted_Task06_package  ·  "
+                "Linux: ./start_tunnelome_workbench.sh --cyp3a4-root /path/to/authorized_fixtures  ·  "
                 f"or set {EXTERNAL_FIXTURES_ENV}."
             )
         elif cyp_dir is None:
             reason = (
                 "No examples/cyp3a4_ensemble/manifest.json found under the configured "
-                "directory. Select the extracted Task 06 package root."
+                "directory. Select the extracted Task 06 package root (the folder containing "
+                "examples/cyp3a4_ensemble/manifest.json) with --cyp3a4-root or TUNNELOME_EXTERNAL_FIXTURES_ENV."
             )
         else:
             reason = "Authorized local manifest found; strict validation runs on load."
@@ -100,8 +137,9 @@ class DatasetLoader:
         try:
             analysis = build_comparative_analysis(manifest)
         except Exception as exc:
+            detail = _validation_detail(exc, directory)
             raise DatasetError(
-                f"Core validation rejected {dataset_id}: {exc}. Check the authorized fixture "
+                f"Core validation rejected {dataset_id}: {detail}. Check the authorized fixture "
                 "directory and its SHA256-pinned files; no partial dataset was loaded."
             ) from exc
         self._validate_analysis(analysis)

@@ -1,9 +1,9 @@
-# Tunnelome Workbench (`v0.1.0-alpha.2`)
+# Tunnelome Workbench (`v0.1.0-alpha.3`)
 
 Read-only, standard-library Python scientific core and CLI suite for provenance-pinned protein tunnel profile parsing, OverProt rigid-body coordinate transformation, manifest-driven ensemble import, tunnel–structure association verification, and deterministic comparative geometry export — with a local Mol*/Plotly interactive workbench (`tunnelome_gui/`) and a downloadable, self-contained demonstrator package.
 
 > **Private Alpha Baseline — No Public License Selected**
-> This repository is an internal private alpha baseline (`v0.1.0-alpha.2`, PEP 440 `0.1.0a2`). No open-source or public license has been selected; redistribution rights and collaborator licensing remain pending explicit agreement.
+> This repository is an internal private alpha baseline (`v0.1.0-alpha.3`, PEP 440 `0.1.0a3`). No open-source or public license has been selected; redistribution rights and collaborator licensing remain pending explicit agreement.
 
 ## Scope and Scientific Boundaries
 
@@ -25,9 +25,9 @@ python3 -m pip install -e .
 
 Because the package uses only the Python standard library, modules can also be run directly from the repository root without installation (`python3 -m tunnelome_core ...`).
 
-## Downloadable Demonstrator (Task 07B, `v0.1.0-alpha.2`)
+## Downloadable Demonstrator (Task 07B / 08, `v0.1.0-alpha.3`)
 
-The distributable archive adds one-click launchers to the Task 07A workbench:
+The distributable archive adds one-click launchers to the Task 07A workbench. `v0.1.0-alpha.3` is a targeted correction release addressing the Task 07C acceptance findings without scientific changes: reliable `Reset camera` to a fitted scene snapshot, clean 1366×768 layout without footer overlap, 11 px minimum text, a fully visible metrics table at 1366×768 and 1920×1080, actionable occupied-port and sanitized SHA-256 validation messages, and clearer discoverability of the existing `--cyp3a4-root` genuine-data workflow.
 
 - **Windows 10/11 (x64):** extract and double-click `Start_Tunnelome_Workbench.bat`. A bundled, unmodified Python 3.11.7 embeddable runtime is used automatically — no Python, Node.js or Conda installation is required.
 - **Linux:** extract and run `./start_tunnelome_workbench.sh` (system Python 3.11+; standard library only).

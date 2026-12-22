@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tunnelome Workbench v0.1.0-alpha.2 - Linux launcher
+# Tunnelome Workbench v0.1.0-alpha.3 - Linux launcher
 # Usage:  ./start_tunnelome_workbench.sh [tunnelome_gui options, e.g. --port 8010]
 #         ./start_tunnelome_workbench.sh --cyp3a4-root /path/to/authorized_fixtures
 # Set TUNNELOME_NO_BROWSER=1 to skip automatic browser opening.

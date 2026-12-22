@@ -30,7 +30,7 @@ python3 -m tunnelome_gui \
   --port 8000
 ```
 
-Alternatively set `TUNNELOME_EXTERNAL_FIXTURES_DIR` to the same root. Select **CYP3A4 comparative ensemble** and choose **Load dataset**. The application invokes the unchanged validated ensemble/comparative core, verifies comparative schema 1.1, member identity, shared alignment reference, final aligned-structure path/size/SHA256, and finite matrix values before creating the scene. A rejected load shows an actionable error and never substitutes partial or different data.
+Alternatively set `TUNNELOME_EXTERNAL_FIXTURES_DIR` to the same root. While genuine data is not configured, the selector shows `— setup required`, the sidebar displays a hint naming `--cyp3a4-root`, and the **?** Help dialog lists the exact Windows (`Start_Tunnelome_Workbench.bat --cyp3a4-root C:\path\to\extracted_Task06_package`) and Linux commands. Select **CYP3A4 comparative ensemble** and choose **Load dataset**. The application invokes the unchanged validated ensemble/comparative core, verifies comparative schema 1.1, member identity, shared alignment reference, final aligned-structure path/size/SHA256, and finite matrix values before creating the scene. A rejected load shows an actionable, path-sanitized error (including the affected relative file and expected/actual SHA-256 where applicable) and never substitutes partial or different data.
 
 ## Workbench controls
 
@@ -41,7 +41,7 @@ Alternatively set `TUNNELOME_EXTERNAL_FIXTURES_DIR` to the same root. Select **C
 | Aligned structures | Shows/hides final aligned molecular structures. |
 | Tunnel centerlines | Shows/hides all centerlines without changing tunnel selection. |
 | Bottleneck markers | Shows/hides configured bottleneck markers. |
-| Reset camera / Focus selected | Fits the complete scene or the selected centerline; focusing a hidden tunnel gives guidance. |
+| Reset camera / Focus selected | Reset camera restores a deterministic fitted whole-scene snapshot (recomputed on every dataset load; works after arbitrary rotation/zoom and Focus selected). Focus selected zooms to the selected centerline; focusing a hidden tunnel gives guidance. |
 | Metrics headers | Sorts numerically or lexically; a second click reverses direction. |
 | Radius trace/diamond | Selects a tunnel and identifies the exported point/bottleneck. |
 | Heatmap cell | Shows the symmetric Hausdorff distance and tolerance coverage, and selects the column tunnel. |

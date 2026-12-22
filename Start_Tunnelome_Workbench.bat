@@ -1,6 +1,6 @@
 @echo off
 setlocal EnableExtensions
-rem Tunnelome Workbench v0.1.0-alpha.2 - Windows launcher
+rem Tunnelome Workbench v0.1.0-alpha.3 - Windows launcher
 rem Usage:  Start_Tunnelome_Workbench.bat [tunnelome_gui options, e.g. --port 8010]
 rem         Start_Tunnelome_Workbench.bat --cyp3a4-root C:\path\to\authorized_fixtures
 rem Set TUNNELOME_NO_BROWSER=1 to skip automatic browser opening.

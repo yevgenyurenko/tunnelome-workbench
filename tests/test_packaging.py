@@ -31,12 +31,12 @@ class PackagingMetadataTests(unittest.TestCase):
         import tunnelome_gui
 
         pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-        self.assertEqual(pyproject["project"]["version"], "0.1.0a2")
-        self.assertEqual(tunnelome_gui.__version__, "0.1.0a2")
-        self.assertEqual(BUILD.PEP440_VERSION, "0.1.0a2")
-        self.assertEqual(BUILD.VERSION, "0.1.0-alpha.2")
+        self.assertEqual(pyproject["project"]["version"], "0.1.0a3")
+        self.assertEqual(tunnelome_gui.__version__, "0.1.0a3")
+        self.assertEqual(BUILD.PEP440_VERSION, "0.1.0a3")
+        self.assertEqual(BUILD.VERSION, "0.1.0-alpha.3")
         changelog = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertIn("## [v0.1.0-alpha.2]", changelog)
+        self.assertIn("## [v0.1.0-alpha.3]", changelog)
 
     def test_launchers_exist_and_delegate_to_tunnelome_gui(self) -> None:
         batch = (REPO_ROOT / "Start_Tunnelome_Workbench.bat").read_text(encoding="utf-8")
