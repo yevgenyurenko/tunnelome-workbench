@@ -92,6 +92,11 @@ For the downloadable Task 07B demonstrator (launchers, bundled Windows runtime, 
 
 ## Task 09B-1 scalable workbench controls
 
+![Task 09B-1 synthetic workbench with search, filters, tolerance, exports and QC](assets/09B1_workbench_synthetic.png)
+
+Fresh evidence: [synthetic provenance](assets/09B1_provenance_synthetic.png) and
+[synthetic Dataset QC dialog](assets/09B1_qc_synthetic.png).
+
 - **Deduplicated and lazy aligned structures.** The dataset JSON now lists each identical aligned protein representation once (`structure_id`, PDB IDs, chains, domains, associated tunnel IDs, path, SHA-256) without embedding PDB text. Structures are fetched on demand from `/api/datasets/<id>/structures/<structure_id>` and loaded once in Mol*, preserving tunnel associations. The 98-tunnel attested benchmark has 98 members and 11 unique aligned structures, so only 11 protein loads are performed.
 - **Unambiguous identifiers.** Tunnel labels use structure, chain, domain and tunnel tokens (for example `1TQN·A·D01·T1`); selection and provenance dialogs show the explicit PDB ID, chain, domain ID, tunnel number and member/tunnel ID. Heatmap axis labels are unique per tunnel and hover text includes both tunnel IDs.
 - **Search, filters and visibility.** The explorer provides text search across structure/chain/domain/tunnel/association/QC, structure/association/QC filters, per-tunnel visibility toggles, Hide all/Show all, and Show filtered/Hide filtered.
