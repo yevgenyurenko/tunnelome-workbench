@@ -12,7 +12,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from .data import DatasetError, DatasetLoader
 
@@ -32,18 +32,54 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
     static_root: Path
     server_version = "TunnelomeWorkbench/0.1"
 
+    @staticmethod
+    def _query_tolerances(query: dict[str, list[str]]) -> tuple[str | None, str | None]:
+        def single(name: str) -> str | None:
+            values = query.get(name)
+            if not values:
+                return None
+            if len(values) != 1:
+                raise DatasetError(
+                    f"Provide a single numeric {name} query parameter.",
+                    status=400,
+                    code="invalid_tolerance",
+                )
+            return values[0]
+
+        return single("absolute_tolerance"), single("relative_tolerance")
+
     def do_GET(self) -> None:  # noqa: N802 - stdlib handler API
-        path = unquote(urlsplit(self.path).path)
+        parsed = urlsplit(self.path)
+        path = unquote(parsed.path)
+        query = parse_qs(parsed.query, keep_blank_values=True)
         try:
             if path == "/api/health":
                 self._json({"status": "ok", "service": "tunnelome-workbench", "schema_version": "1.1"})
             elif path == "/api/datasets":
                 self._json(self.loader.catalog())
             elif path.startswith("/api/datasets/"):
-                dataset_id = path.removeprefix("/api/datasets/")
-                if not dataset_id or "/" in dataset_id:
+                rest = path[len("/api/datasets/"):].strip("/")
+                parts = rest.split("/") if rest else []
+                if len(parts) == 1:
+                    absolute, relative = self._query_tolerances(query)
+                    self._json(self.loader.load(
+                        parts[0],
+                        absolute_tolerance=absolute,
+                        relative_tolerance=relative,
+                    ))
+                elif len(parts) == 3 and parts[1] == "structures":
+                    self._json(self.loader.get_structure(parts[0], parts[2]))
+                elif len(parts) == 3 and parts[1] == "exports":
+                    absolute, relative = self._query_tolerances(query)
+                    body, media_type = self.loader.export_document(
+                        parts[0],
+                        parts[2],
+                        absolute_tolerance=absolute,
+                        relative_tolerance=relative,
+                    )
+                    self._bytes(body, media_type, filename=parts[2])
+                else:
                     raise DatasetError("Invalid dataset endpoint.", status=404, code="dataset_not_found")
-                self._json(self.loader.load(dataset_id))
             elif path == "/favicon.ico":
                 self.send_response(204)
                 self.end_headers()
@@ -68,6 +104,15 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(encoded)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(encoded)
+
+    def _bytes(self, encoded: bytes, content_type: str, *, filename: str) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(encoded)))
+        self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(encoded)

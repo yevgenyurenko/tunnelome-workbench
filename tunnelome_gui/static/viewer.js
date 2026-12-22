@@ -6,6 +6,16 @@ export class MolecularViewport {
     this.onSelect = onSelect;
     this.records = [];
     this.sceneManifest = [];
+    this.proteinByStructure = new Map();
+    this.proteinPromises = new Map();
+    this.memberStructure = new Map();
+    this.memberById = new Map();
+    this.structureMeta = new Map();
+    this.getStructure = null;
+    this.selectedTunnelId = null;
+    this.backgroundError = null;
+    this.proteinsReady = Promise.resolve();
+    this.loadGeneration = 0;
   }
 
   async initialize() {
@@ -23,7 +33,14 @@ export class MolecularViewport {
       const structure = loci?.structure;
       if (!structure) return;
       const record = this.records.find(item => item.structureData === structure || item.structureData?.id === structure.id);
-      if (record) this.onSelect(record.tunnelId, '3D viewer');
+      if (!record) return;
+      if (record.kind === 'protein') {
+        const candidates = record.tunnelIds || [];
+        const tunnelId = candidates.includes(this.selectedTunnelId) ? this.selectedTunnelId : candidates[0];
+        if (tunnelId) this.onSelect(tunnelId, '3D viewer');
+      } else {
+        this.onSelect(record.tunnelId, '3D viewer');
+      }
     });
   }
 
@@ -40,7 +57,7 @@ export class MolecularViewport {
     });
   }
 
-  async load(payload, colors) {
+  async load(payload, colors, options = {}) {
     if (!this.viewer) await this.initialize();
     await this.plugin.clear();
     if (this.plugin.canvas3d) {
@@ -48,28 +65,105 @@ export class MolecularViewport {
     }
     this.records = [];
     this.sceneManifest = [];
-    const structures = new Map(payload.structures.map(item => [item.tunnel_id, item]));
+    this.proteinByStructure = new Map();
+    this.proteinPromises = new Map();
+    this.proteinByStructureGeneration = new Map();
+    this.loadGeneration += 1;
+    const generation = this.loadGeneration;
+    this.memberStructure = new Map();
+    this.memberById = new Map();
+    this.structureMeta = new Map((payload.structures || []).map(item => [item.structure_id, item]));
+    this.getStructure = options.getStructure || null;
+    this.selectedTunnelId = options.selectedId || null;
+    this.backgroundError = null;
+    const associations = payload.structure_associations || {};
     for (const member of payload.analysis.members) {
-      const structure = structures.get(member.tunnel_id);
-      if (!structure) throw new Error(`No aligned structure supplied for ${member.tunnel_id}.`);
+      this.memberById.set(member.tunnel_id, member);
+      const structureId = associations[member.tunnel_id];
+      if (!structureId || !this.structureMeta.has(structureId)) {
+        throw new Error(`No aligned structure association supplied for ${member.tunnel_id}.`);
+      }
+      this.memberStructure.set(member.tunnel_id, structureId);
       const color = hexToInt(colors[member.tunnel_id]);
       const linePdb = centerlinePdb(member);
       const markerPdb = bottleneckPdb(member);
-      const protein = await this.loadPdb(structure.data, `${member.pdb_id.toUpperCase()} aligned structure`, 0x9eb4bd, 'polymer-cartoon');
-      this.register(member.tunnel_id, 'protein', protein);
       const centerline = await this.loadPdb(linePdb, `${member.tunnel_id} centerline`, color, 'atomic-detail');
       this.register(member.tunnel_id, 'centerline', centerline);
       const marker = await this.loadPdb(markerPdb, `${member.tunnel_id} bottleneck`, 0xf4c36a, 'atomic-detail');
       this.register(member.tunnel_id, 'marker', marker);
+      const structure = this.structureMeta.get(structureId);
       this.sceneManifest.push({
         tunnelId: member.tunnel_id,
+        structureId,
         structureSha256: structure.sha256,
         frameReferenceId: structure.frame_reference_id,
         centerlinePdb: linePdb,
         bottleneckPdb: markerPdb,
       });
     }
+    const firstStructure = this.memberStructure.get(this.selectedTunnelId) || this.memberStructure.values().next().value;
+    if (firstStructure) await this.ensureProtein(firstStructure, generation);
     this.fitCamera(false);
+    const remaining = [...this.structureMeta.keys()].filter(structureId => !this.proteinByStructure.has(structureId));
+    this.proteinsReady = this.loadRemainingProteins(remaining, options.onStructureLoaded, options.onStructureError, generation)
+      .finally(() => { if (this.loadGeneration === generation) this.fitCamera(false); });
+  }
+
+  async loadRemainingProteins(structureIds, onLoaded, onError, generation = this.loadGeneration) {
+    for (const structureId of structureIds) {
+      if (this.loadGeneration !== generation) return;
+      try {
+        await this.ensureProtein(structureId, generation);
+        if (this.loadGeneration !== generation) return;
+        if (onLoaded) onLoaded(structureId);
+      } catch (error) {
+        if (this.loadGeneration !== generation) return;
+        this.backgroundError = error;
+        if (onError) onError(error);
+        throw error;
+      }
+    }
+  }
+
+  async ensureProtein(structureId, generation = this.loadGeneration) {
+    if (this.loadGeneration !== generation) return null;
+    if (this.proteinByStructure.has(structureId)) return this.proteinByStructure.get(structureId);
+    if (this.proteinPromises.has(structureId)) return this.proteinPromises.get(structureId);
+    const promise = (async () => {
+      const structure = this.structureMeta.get(structureId);
+      if (!structure) throw new Error(`Unknown aligned structure ${structureId}.`);
+      if (!this.getStructure) throw new Error(`No lazy structure loader configured for ${structureId}.`);
+      const fetched = await this.getStructure(structureId);
+      if (this.loadGeneration !== generation) return null;
+      if (fetched.sha256 !== structure.sha256 || fetched.frame_reference_id !== structure.frame_reference_id) {
+        throw new Error(`Aligned structure metadata mismatch for ${structureId}.`);
+      }
+      const label = `${String(structure.pdb_id).toUpperCase()} aligned structure (${structureId})`;
+      const preset = await this.loadPdb(fetched.data, label, 0x9eb4bd, 'polymer-cartoon');
+      if (this.loadGeneration !== generation) return null;
+      const structureData = preset.structure.cell?.obj?.data || preset.structure.obj?.data;
+      if (!preset?.structure?.ref || !structureData) {
+        throw new Error(`Mol* did not create protein representation for ${structureId}.`);
+      }
+      const record = {
+        structureId,
+        kind: 'protein',
+        tunnelIds: [...structure.tunnel_ids],
+        preset,
+        structureData,
+        rootRef: preset.structure.ref,
+      };
+      this.records.push(record);
+      this.proteinByStructure.set(structureId, record);
+      return record;
+    })();
+    this.proteinPromises.set(structureId, promise);
+    try {
+      return await promise;
+    } catch (error) {
+      this.proteinPromises.delete(structureId);
+      throw error;
+    }
   }
 
   computeSceneSphere() {
@@ -131,7 +225,12 @@ export class MolecularViewport {
 
   setVisibility(visibility, groups) {
     for (const record of this.records) {
-      const visible = visibility[record.tunnelId] !== false && groups[record.kind];
+      let visible;
+      if (record.kind === 'protein') {
+        visible = Boolean(groups.protein) && (record.tunnelIds || []).some(id => visibility[id] !== false);
+      } else {
+        visible = visibility[record.tunnelId] !== false && Boolean(groups[record.kind]);
+      }
       this.setSubtreeVisibility(record.rootRef, visible);
     }
   }
@@ -156,6 +255,16 @@ export class MolecularViewport {
 
   async select(tunnelId) {
     if (!this.plugin) return;
+    this.selectedTunnelId = tunnelId;
+    const structureId = this.memberStructure.get(tunnelId);
+    if (structureId && !this.proteinByStructure.has(structureId)) {
+      try {
+        await this.ensureProtein(structureId);
+      } catch (error) {
+        this.backgroundError = error;
+        throw error;
+      }
+    }
     this.plugin.managers.interactivity.lociSelects.deselectAll();
     const updates = [];
     for (const record of this.records) {
@@ -191,7 +300,13 @@ export class MolecularViewport {
   }
 
   getCoordinates(tunnelId, kind = 'centerline') {
-    const record = this.records.find(item => item.tunnelId === tunnelId && item.kind === kind);
+    let record;
+    if (kind === 'protein') {
+      const structureId = this.memberStructure.get(tunnelId);
+      record = structureId ? this.proteinByStructure.get(structureId) : null;
+    } else {
+      record = this.records.find(item => item.tunnelId === tunnelId && item.kind === kind);
+    }
     if (!record) return [];
     return record.structureData.units.flatMap(unit => {
       const conformation = unit.conformation;

@@ -14,14 +14,33 @@
 <div id="notice" class="notice" role="alert" hidden><strong id="notice-title"></strong><span id="notice-message"></span><button id="dismiss-notice" aria-label="Dismiss message">×</button></div>
 <main class="workspace" id="workspace" aria-busy="true">
   <aside class="sidebar">
-    <section class="dataset-summary"><p class="eyebrow">ACTIVE DATASET</p><h1 id="dataset-title">Preparing workbench</h1><p id="dataset-subtitle" class="muted">Validating local scientific data…</p><div class="status-row"><span id="qc-badge" class="status-badge neutral">QC —</span><span id="association-badge" class="status-badge neutral">Association —</span></div><div class="summary-stats"><div><strong id="stat-tunnels">—</strong><span>Tunnels</span></div><div><strong id="stat-points">—</strong><span>Points</span></div><div><strong id="stat-pairs">—</strong><span>Pairs</span></div></div><p id="genuine-setup-hint" class="setup-hint" hidden></p></section>
-    <section class="side-section tunnel-section"><div class="section-heading"><div><p class="eyebrow">EXPLORER</p><h2>Tunnels <span id="tunnel-count-label"></span></h2></div><button id="toggle-all" class="text-button">Hide all</button></div><div id="tunnel-list" class="tunnel-list" aria-label="Tunnel selection and visibility"></div></section>
+    <section class="dataset-summary"><p class="eyebrow">ACTIVE DATASET</p><h1 id="dataset-title">Preparing workbench</h1><p id="dataset-subtitle" class="muted">Validating local scientific data…</p><div class="status-row"><span id="qc-badge" class="status-badge neutral">QC —</span><span id="association-badge" class="status-badge neutral">Association —</span></div><div class="summary-stats"><div><strong id="stat-structures">—</strong><span>Structures</span></div><div><strong id="stat-tunnels">—</strong><span>Tunnels</span></div><div><strong id="stat-points">—</strong><span>Points</span></div><div><strong id="stat-pairs">—</strong><span>Pairs</span></div></div><p id="genuine-setup-hint" class="setup-hint" hidden></p></section>
+    <section class="side-section tunnel-section"><div class="section-heading"><div><p class="eyebrow">EXPLORER</p><h2>Tunnels <span id="tunnel-count-label"></span></h2></div><button id="toggle-all" class="text-button">Hide all</button></div>
+      <div class="explorer-controls">
+        <input id="search-input" type="search" placeholder="Search structure, chain, domain, tunnel…" aria-label="Search tunnels" autocomplete="off">
+        <div class="filter-grid">
+          <select id="filter-structure" aria-label="Filter by structure"><option value="all">All structures</option></select>
+          <select id="filter-association" aria-label="Filter by association status" title="Filter by association status"><option value="all">All status</option><option value="independently_verified">Verified</option><option value="curated_attested">Attested</option></select>
+          <select id="filter-qc" aria-label="Filter by member QC" title="Filter by member QC"><option value="all">All QC</option><option value="pass">Pass</option><option value="warnings">Warnings</option></select>
+        </div>
+        <div class="filter-actions"><button id="show-filtered" class="text-button" type="button">Show filtered</button><button id="hide-filtered" class="text-button" type="button">Hide filtered</button><span id="filter-count" class="muted small"></span></div>
+      </div>
+      <div id="tunnel-list" class="tunnel-list" aria-label="Tunnel selection and visibility"></div></section>
     <section class="side-section display-section"><p class="eyebrow">MOLECULAR DISPLAY</p>
       <label class="toggle-row"><span>Aligned structures</span><input id="show-proteins" type="checkbox" checked><i></i></label>
       <label class="toggle-row"><span>Tunnel centerlines</span><input id="show-centerlines" type="checkbox" checked><i></i></label>
       <label class="toggle-row"><span>Bottleneck markers</span><input id="show-bottlenecks" type="checkbox" checked><i></i></label>
       <div class="reference-lock"><span>⇅</span><div><strong>Superposition enforced</strong><small id="frame-name">Shared reference frame</small></div><span class="lock">LOCKED</span></div>
       <div class="viewer-actions"><button id="reset-camera" class="button secondary">Reset camera</button><button id="focus-selected" class="button secondary">Focus selected</button></div>
+      <div class="tolerance-block">
+        <p class="eyebrow">COMPARISON TOLERANCE</p>
+        <div class="tolerance-inputs">
+          <label for="tol-absolute">Absolute (Å)</label><input id="tol-absolute" type="number" min="0" step="0.1" value="2.0" inputmode="decimal">
+          <label for="tol-relative">Relative</label><input id="tol-relative" type="number" min="0" step="0.01" value="0.0" inputmode="decimal">
+        </div>
+        <button id="apply-tolerance" class="button secondary full" type="button">Apply tolerance</button>
+        <p id="tolerance-note" class="muted small"></p>
+      </div>
     </section>
     <section class="validation-card"><span class="validation-icon">✓</span><div><strong>Validated source data</strong><p>Structure SHA256 + shared frame</p><p>Å geometry · source-unit radii</p></div></section>
   </aside>
@@ -32,6 +51,7 @@
   <aside class="analytics">
     <section class="panel plot-panel"><div class="panel-header"><div><p class="eyebrow">PROFILE ANALYSIS</p><h2>Radius along centerline</h2></div><span class="unit-badge">radius: source units</span></div><div id="radius-plot" class="plot" aria-label="Interactive radius profile plot"></div><p class="axis-note">x: geometric arc length (Å) &nbsp;·&nbsp; ◆ configured bottleneck</p></section>
     <section class="panel heatmap-panel"><div class="panel-header"><div><p class="eyebrow">PAIRWISE GEOMETRY</p><h2>Centerline distance</h2></div><span class="unit-badge">Hausdorff · Å</span></div><div id="similarity-plot" class="plot heatmap" aria-label="Pairwise geometric similarity heatmap"></div><div id="pair-readout" class="pair-readout">Select a cell to inspect a pair.</div><p class="caveat">Geometric similarity ≠ biological equivalence</p></section>
+    <section class="panel exports-panel"><div class="panel-header"><div><p class="eyebrow">DETERMINISTIC OUTPUTS</p><h2>Exports &amp; QC</h2></div><button id="open-qc" class="text-button" type="button" disabled>Dataset QC</button></div><div id="export-links" class="export-links" aria-label="Deterministic comparative exports"></div></section>
     <section class="panel selection-panel"><div class="panel-header"><div><p class="eyebrow">SYNCHRONIZED SELECTION</p><h2 id="selected-title">No tunnel selected</h2></div><span id="selected-color" class="selected-color"></span></div><dl id="selected-details"><div><dt>Status</dt><dd>Load a dataset to begin</dd></div></dl><button id="open-provenance" class="button secondary full" disabled>View scientific provenance</button></section>
   </aside>
 </main>

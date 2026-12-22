@@ -10,9 +10,60 @@ import re
 from pathlib import Path
 from typing import Any
 
-from tunnelome_core.comparative import SCHEMA_VERSION, build_comparative_analysis
+from tunnelome_core.comparative import (
+    DEFAULT_ABSOLUTE_TOLERANCE,
+    DEFAULT_RELATIVE_TOLERANCE,
+    SCHEMA_VERSION,
+    build_comparative_analysis,
+    comparative_csv_documents,
+)
 
 EXTERNAL_FIXTURES_ENV = "TUNNELOME_EXTERNAL_FIXTURES_DIR"
+
+# Deterministic documents produced by the unchanged scientific core exporter.
+EXPORT_DOCUMENTS = (
+    "comparative_analysis.json",
+    "tunnel_metrics.csv",
+    "radius_profiles.csv",
+    "pairwise_similarity.csv",
+    "pairwise_distance_matrix.csv",
+    "pairwise_equivalence_matrix.csv",
+)
+_EXPORT_MEDIA_TYPES = {
+    "comparative_analysis.json": "application/json; charset=utf-8",
+    "tunnel_metrics.csv": "text/csv; charset=utf-8",
+    "radius_profiles.csv": "text/csv; charset=utf-8",
+    "pairwise_similarity.csv": "text/csv; charset=utf-8",
+    "pairwise_distance_matrix.csv": "text/csv; charset=utf-8",
+    "pairwise_equivalence_matrix.csv": "text/csv; charset=utf-8",
+}
+
+
+def _coerce_tolerance(value: Any, default: float, label: str) -> float:
+    """Validate a GUI-supplied comparison tolerance without reinterpreting units."""
+    if value is None:
+        return float(default)
+    if isinstance(value, bool):
+        raise DatasetError(
+            f"{label} must be a finite, non-negative real number.",
+            status=400,
+            code="invalid_tolerance",
+        )
+    try:
+        number = float(value)
+    except (TypeError, ValueError) as exc:
+        raise DatasetError(
+            f"{label} must be a finite, non-negative real number.",
+            status=400,
+            code="invalid_tolerance",
+        ) from exc
+    if not math.isfinite(number) or number < 0:
+        raise DatasetError(
+            f"{label} must be a finite, non-negative real number.",
+            status=400,
+            code="invalid_tolerance",
+        )
+    return number
 
 
 class DatasetError(RuntimeError):
@@ -65,7 +116,9 @@ class DatasetLoader:
         configured = external_root or os.environ.get(EXTERNAL_FIXTURES_ENV)
         self.external_root = Path(configured).expanduser().resolve() if configured else None
         self.synthetic_dir = self.repo_root / "examples" / "synthetic_ensemble"
-        self._cache: dict[str, dict[str, Any]] = {}
+        self._cache: dict[tuple[str, float, float], dict[str, Any]] = {}
+        self._structure_data: dict[str, dict[str, dict[str, Any]]] = {}
+        self._structure_metadata: dict[str, dict[str, dict[str, Any]]] = {}
 
     def _cyp3a4_dir(self) -> Path | None:
         if self.external_root is None:
@@ -118,9 +171,22 @@ class DatasetLoader:
             ],
         }
 
-    def load(self, dataset_id: str) -> dict[str, Any]:
-        if dataset_id in self._cache:
-            return self._cache[dataset_id]
+    def load(
+        self,
+        dataset_id: str,
+        *,
+        absolute_tolerance: Any = None,
+        relative_tolerance: Any = None,
+    ) -> dict[str, Any]:
+        absolute = _coerce_tolerance(
+            absolute_tolerance, DEFAULT_ABSOLUTE_TOLERANCE, "absolute_tolerance"
+        )
+        relative = _coerce_tolerance(
+            relative_tolerance, DEFAULT_RELATIVE_TOLERANCE, "relative_tolerance"
+        )
+        key = (dataset_id, absolute, relative)
+        if key in self._cache:
+            return self._cache[key]
         if dataset_id == "synthetic":
             directory = self.synthetic_dir
         elif dataset_id == "cyp3a4":
@@ -135,7 +201,11 @@ class DatasetLoader:
             raise DatasetError("Unknown dataset. Choose Synthetic or CYP3A4.", status=404, code="dataset_not_found")
         manifest = directory / "manifest.json"
         try:
-            analysis = build_comparative_analysis(manifest)
+            analysis = build_comparative_analysis(
+                manifest,
+                absolute_tolerance=absolute,
+                relative_tolerance=relative,
+            )
         except Exception as exc:
             detail = _validation_detail(exc, directory)
             raise DatasetError(
@@ -143,7 +213,11 @@ class DatasetLoader:
                 "directory and its SHA256-pinned files; no partial dataset was loaded."
             ) from exc
         self._validate_analysis(analysis)
-        structures = [self._load_structure(directory, member, analysis) for member in analysis["members"]]
+        structures, structure_data, associations = self._deduplicate_structures(directory, analysis)
+        self._structure_data[dataset_id] = structure_data
+        self._structure_metadata[dataset_id] = {
+            item["structure_id"]: item for item in structures
+        }
         payload = {
             "dataset": {
                 "id": dataset_id,
@@ -153,17 +227,138 @@ class DatasetLoader:
             },
             "analysis": analysis,
             "structures": structures,
+            "structure_associations": associations,
+            "exports": {
+                "documents": list(EXPORT_DOCUMENTS),
+                "endpoint": f"/api/datasets/{dataset_id}/exports/{{filename}}",
+                "note": (
+                    "Bytes are generated for the currently selected tolerance using the "
+                    "unchanged deterministic schema 1.1 core exporter."
+                ),
+            },
             "validation": {
                 "schema_1_1_verified": True,
                 "aligned_structure_sha256_verified": True,
                 "shared_alignment_reference_verified": True,
                 "unit_conversion_performed": False,
                 "scientific_metrics_recalculated_by_gui": False,
+                "unique_structure_representation_count": len(structures),
+                "tunnel_member_count": len(analysis["members"]),
+                "duplicate_aligned_representations_deduplicated": len(structures) < len(analysis["members"]),
+                "structures_embedded_in_dataset_payload": False,
+                "lazy_structure_endpoint": f"/api/datasets/{dataset_id}/structures/{{structure_id}}",
             },
         }
         json.dumps(payload, allow_nan=False)
-        self._cache[dataset_id] = payload
+        self._cache[key] = payload
         return payload
+
+    def _deduplicate_structures(
+        self, directory: Path, analysis: dict[str, Any]
+    ) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]], dict[str, str]]:
+        """Verify aligned structures once per identical representation and preserve tunnel links."""
+        unique: dict[str, dict[str, Any]] = {}
+        data_by_structure: dict[str, dict[str, Any]] = {}
+        associations: dict[str, str] = {}
+        used_ids: set[str] = set()
+        for member in analysis["members"]:
+            record = self._load_structure(directory, member, analysis)
+            digest = record["sha256"]
+            structure = unique.get(digest)
+            if structure is None:
+                base = (record["pdb_id"] or "structure").upper()
+                candidate = base
+                suffix = 2
+                while candidate in used_ids:
+                    candidate = f"{base}_{suffix}"
+                    suffix += 1
+                used_ids.add(candidate)
+                structure = {
+                    "structure_id": candidate,
+                    "pdb_id": record["pdb_id"],
+                    "pdb_ids": [record["pdb_id"]],
+                    "chain_ids": [member["chain_id"]],
+                    "domain_ids": [member["domain_id"]],
+                    "tunnel_ids": [member["tunnel_id"]],
+                    "filename": record["filename"],
+                    "relative_path": record["relative_path"],
+                    "sha256": digest,
+                    "size_bytes": record["size_bytes"],
+                    "frame_reference_id": record["frame_reference_id"],
+                }
+                unique[digest] = structure
+                data_by_structure[candidate] = record
+            else:
+                for field, value in (
+                    ("pdb_ids", record["pdb_id"]),
+                    ("chain_ids", member["chain_id"]),
+                    ("domain_ids", member["domain_id"]),
+                    ("tunnel_ids", member["tunnel_id"]),
+                ):
+                    if value not in structure[field]:
+                        structure[field].append(value)
+            associations[member["tunnel_id"]] = structure["structure_id"]
+        structures = list(unique.values())
+        for structure in structures:
+            structure["pdb_ids"] = sorted(structure["pdb_ids"])
+            structure["chain_ids"] = sorted(structure["chain_ids"])
+            structure["domain_ids"] = sorted(structure["domain_ids"])
+            structure["tunnel_count"] = len(structure["tunnel_ids"])
+        return structures, data_by_structure, associations
+
+    def get_structure(self, dataset_id: str, structure_id: str) -> dict[str, Any]:
+        """Return one verified aligned PDB payload on demand (not embedded in dataset JSON)."""
+        if dataset_id not in self._structure_metadata:
+            self.load(dataset_id)
+        metadata = self._structure_metadata.get(dataset_id, {}).get(structure_id)
+        record = self._structure_data.get(dataset_id, {}).get(structure_id)
+        if metadata is None or record is None:
+            raise DatasetError(
+                f"Unknown aligned structure {structure_id!r} for dataset {dataset_id}.",
+                status=404,
+                code="structure_not_found",
+            )
+        if record["sha256"] != metadata["sha256"]:
+            raise DatasetError(
+                f"Aligned structure hash changed for {structure_id}; reload the dataset.",
+                status=409,
+                code="structure_hash_changed",
+            )
+        return {**metadata, "data": record["data"]}
+
+    def export_document(
+        self,
+        dataset_id: str,
+        filename: str,
+        *,
+        absolute_tolerance: Any = None,
+        relative_tolerance: Any = None,
+    ) -> tuple[bytes, str]:
+        """Render one deterministic core export document byte-identically for download."""
+        if filename not in EXPORT_DOCUMENTS:
+            raise DatasetError(
+                "Unknown deterministic export document.",
+                status=404,
+                code="export_not_found",
+            )
+        payload = self.load(
+            dataset_id,
+            absolute_tolerance=absolute_tolerance,
+            relative_tolerance=relative_tolerance,
+        )
+        analysis = payload["analysis"]
+        if filename == "comparative_analysis.json":
+            document = json.dumps(analysis, indent=2, sort_keys=True, allow_nan=False) + "\n"
+        else:
+            documents = comparative_csv_documents(analysis)
+            if filename not in documents:
+                raise DatasetError(
+                    "Deterministic export document is unavailable.",
+                    status=404,
+                    code="export_not_found",
+                )
+            document = documents[filename]
+        return document.encode("utf-8"), _EXPORT_MEDIA_TYPES[filename]
 
     @staticmethod
     def _validate_analysis(analysis: dict[str, Any]) -> None:

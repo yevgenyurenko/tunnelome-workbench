@@ -38,8 +38,10 @@ class BrowserAudit:
     def wait_ready(self, dataset_id: str) -> None:
         self.page.wait_for_function(
             """id => { const app=window.tunnelomeApp; if (!app?.state.payload || app.state.loading) return false;
-              return app.state.payload.dataset.id===id && app.state.viewer.records.length===app.state.payload.analysis.tunnel_count*3 &&
-                document.getElementById('radius-plot').data?.length===app.state.payload.analysis.tunnel_count*2 &&
+              const p=app.state.payload;
+              return p.dataset.id===id && app.state.viewer.records.length===p.analysis.tunnel_count*2+p.structures.length &&
+                app.state.viewer.proteinByStructure.size===p.structures.length &&
+                document.getElementById('radius-plot').data?.length===p.analysis.tunnel_count*2 &&
                 document.getElementById('similarity-plot').data?.length===1; }""",
             arg=dataset_id, timeout=240000,
         )
@@ -48,6 +50,12 @@ class BrowserAudit:
 
     def payload_from_api(self, dataset_id: str):
         with urllib.request.urlopen(f"{self.base_url}/api/datasets/{dataset_id}", timeout=60) as response:
+            return json.load(response)
+
+    def structure_from_api(self, dataset_id: str, structure_id: str):
+        with urllib.request.urlopen(
+            f"{self.base_url}/api/datasets/{dataset_id}/structures/{structure_id}", timeout=60
+        ) as response:
             return json.load(response)
 
     def load_dataset(self, dataset_id: str):
@@ -75,6 +83,8 @@ class BrowserAudit:
             self.check(cells.nth(1).inner_text() == f'{member["centerline_length_angstrom"]:.3f}' and cells.nth(2).inner_text() == f'{member["bottleneck"]["radius_source_units"]:.2f}' and cells.nth(3).inner_text() == f'{member["bottleneck"]["geometric_arc_length_angstrom"]:.3f}', f'{dataset_id}: table values {member["tunnel_id"]}')
         self.check(plot_data["z"] == payload["analysis"]["pairwise_similarity"]["symmetric_distance_matrix"], f"{dataset_id}: exact Plotly heatmap matrix")
         coordinates = self.page.evaluate("""members => members.map(m=>({id:m.tunnel_id,center:tunnelomeApp.state.viewer.getCoordinates(m.tunnel_id),marker:tunnelomeApp.state.viewer.getCoordinates(m.tunnel_id,'marker'),protein:tunnelomeApp.state.viewer.getCoordinates(m.tunnel_id,'protein')}))""", members)
+        structure_data = {}
+        structure_by_id = {item["structure_id"]: item for item in payload["structures"]}
         maximum_error = 0.0
         for member, actual in zip(members, coordinates):
             expected = [[point[f"aligned_{axis}"] for axis in ("x", "y", "z")] for point in member["points"]]
@@ -83,12 +93,18 @@ class BrowserAudit:
                 maximum_error = max(maximum_error, *(abs(a - e) for a, e in zip(actual_point, expected_point)))
             bottleneck = expected[member["bottleneck"]["point_index"]]
             self.check(len(actual["marker"]) == 1 and all(abs(a - e) <= 0.00050001 for a, e in zip(actual["marker"][0], bottleneck)), f'{dataset_id}: bottleneck marker coordinates {member["tunnel_id"]}')
-            structure = next(item for item in payload["structures"] if item["tunnel_id"] == member["tunnel_id"])
-            expected_atoms = [[float(line[30:38]), float(line[38:46]), float(line[46:54])] for line in structure["data"].splitlines() if line.startswith(("ATOM  ", "HETATM"))]
+            structure_id = payload["structure_associations"][member["tunnel_id"]]
+            if structure_id not in structure_data:
+                structure_data[structure_id] = self.structure_from_api(dataset_id, structure_id)["data"]
+            self.check(
+                structure_by_id[structure_id]["sha256"] == self.structure_from_api(dataset_id, structure_id)["sha256"],
+                f'{dataset_id}: lazy structure SHA256 match {structure_id}',
+            )
+            expected_atoms = [[float(line[30:38]), float(line[38:46]), float(line[46:54])] for line in structure_data[structure_id].splitlines() if line.startswith(("ATOM  ", "HETATM"))]
             expected_keys = sorted(tuple(round(value, 3) for value in point) for point in expected_atoms)
             actual_keys = sorted(tuple(round(value, 3) for value in point) for point in actual["protein"])
             mismatch = next(({"index": index, "source": source, "molstar": scene} for index, (source, scene) in enumerate(zip(expected_keys, actual_keys)) if source != scene), None)
-            self.check(expected_keys == actual_keys, f'{dataset_id}: all aligned protein coordinates {member["tunnel_id"]}', {"source_atom_count": len(expected_keys), "molstar_atom_count": len(actual_keys), "first_mismatch": mismatch, "comparison": "order-independent coordinate multisets at source PDB precision"})
+            self.check(expected_keys == actual_keys, f'{dataset_id}: all aligned protein coordinates {member["tunnel_id"]}', {"structure_id": structure_id, "source_atom_count": len(expected_keys), "molstar_atom_count": len(actual_keys), "first_mismatch": mismatch, "comparison": "order-independent coordinate multisets at source PDB precision"})
         self.check(maximum_error <= 0.00050001, f"{dataset_id}: all actual Mol* centerline coordinates", {"maximum_absolute_error_angstrom": maximum_error, "tolerance_angstrom": 0.00050001, "note": "Standard PDB visualization transport only; exported values remain full precision."})
         self.check(not self.console_errors, f"{dataset_id}: no browser or WebGL errors", self.console_errors)
 
@@ -166,9 +182,14 @@ class BrowserAudit:
         self.page.wait_for_timeout(500)
         bounds = self.page.locator("#molstar-viewport").bounding_box()
         picked = None
-        for x_fraction, y_fraction in ((0.29, 0.51), (0.36, 0.51), (0.42, 0.51)):
+        positions = [
+            (x_fraction, y_fraction)
+            for y_fraction in (0.50, 0.46, 0.54, 0.42, 0.58)
+            for x_fraction in (0.55, 0.50, 0.60, 0.45, 0.40, 0.65, 0.35, 0.30)
+        ]
+        for x_fraction, y_fraction in positions:
             self.page.mouse.click(bounds["x"] + bounds["width"] * x_fraction, bounds["y"] + bounds["height"] * y_fraction)
-            self.page.wait_for_timeout(800)
+            self.page.wait_for_timeout(400)
             picked = self.page.evaluate("() => ({id:tunnelomeApp.state.selectedId,source:tunnelomeApp.state.selectionSource})")
             if picked["id"] == first and picked["source"] == "3D viewer":
                 break
@@ -182,12 +203,91 @@ class BrowserAudit:
         self.page.click("#open-provenance")
         self.check(self.page.locator("#info-dialog").is_visible(), f'{payload["dataset"]["id"]}: provenance dialog opens')
         text = self.page.locator("#dialog-content").inner_text()
-        structure = next(item for item in payload["structures"] if item["tunnel_id"] == member["tunnel_id"])
-        self.check(member["tunnel_id"] in self.page.locator("#dialog-title").inner_text() and structure["sha256"] in text and "source units" in text and "not biological equivalence" in text, f'{payload["dataset"]["id"]}: provenance shows identity, SHA256, units and scope')
+        structure_id = payload["structure_associations"][member["tunnel_id"]]
+        structure = next(item for item in payload["structures"] if item["structure_id"] == structure_id)
+        dialog_title = self.page.locator("#dialog-title").inner_text()
+        self.check(
+            member["pdb_id"].upper() in dialog_title and member["domain_id"] in text and member["tunnel_id"] in text
+            and "chain" in text.lower() and structure["sha256"] in text and "source units" in text and "not biological equivalence" in text,
+            f'{payload["dataset"]["id"]}: provenance shows structure, chain, domain, tunnel, SHA256, units and scope',
+        )
         self.page.click("#close-dialog")
         self.page.click("#open-help")
         self.check("python3 -m tunnelome_gui" in self.page.locator("#dialog-content").inner_text(), "Help dialog includes reproducible local launch")
         self.page.click("#close-dialog")
+
+    def test_controls_and_exports(self, payload: dict) -> None:
+        dataset_id = payload["dataset"]["id"]
+        members = payload["analysis"]["members"]
+        first = members[0]
+        row = self.page.locator(f'[data-tunnel-row="{first["tunnel_id"]}"] td').first
+        row_text = row.inner_text()
+        row_title = self.page.locator(f'tr[data-tunnel-row="{first["tunnel_id"]}"]').get_attribute("title") or ""
+        prefix = f'{first["pdb_id"]}_{first["chain_id"]}_'.lower()
+        domain_short = first["domain_id"][len(prefix):] if first["domain_id"].lower().startswith(prefix) else first["domain_id"]
+        self.check(
+            first["pdb_id"].upper() in row_text and f'·{first["chain_id"]}·' in row_text
+            and f'·D{domain_short}·' in row_text and f'·T{first["tunnel_number"]}' in row_text
+            and first["domain_id"] in row_title and first["tunnel_id"] in row_title,
+            f"{dataset_id}: unambiguous structure/chain/domain/tunnel label in table", {"text": row_text, "title": row_title},
+        )
+        labels = self.page.evaluate("() => document.getElementById('similarity-plot').data[0].x")
+        self.check(len(labels) == len(set(labels)), f"{dataset_id}: collision-free heatmap labels", labels[:3])
+        target = first["domain_id"].lower()
+        self.page.fill("#search-input", target)
+        visible_ids = self.page.locator("[data-tunnel-row]").evaluate_all("rows=>rows.map(r=>r.dataset.tunnelRow)")
+        expected_matches = [
+            member["tunnel_id"] for member in members
+            if target in " ".join([
+                member["pdb_id"], member["chain_id"], member["domain_id"], str(member["tunnel_number"]),
+                member["tunnel_id"], member["association_status"], member["qc"]["status"],
+            ]).lower()
+        ]
+        self.check(set(visible_ids) == set(expected_matches), f"{dataset_id}: search filters explorer and table", {"visible": len(visible_ids), "expected": len(expected_matches)})
+        self.page.fill("#search-input", "")
+        self.page.select_option("#filter-association", "curated_attested")
+        visible = self.page.locator("[data-tunnel-row]").evaluate_all("rows=>rows.map(r=>r.dataset.tunnelRow)")
+        expected_attested = [member["tunnel_id"] for member in members if member["association_status"] == "curated_attested"]
+        self.check(visible == expected_attested, f"{dataset_id}: association filter", {"visible": len(visible), "expected": len(expected_attested)})
+        if not visible:
+            self.check("No tunnels match" in self.page.locator("#tunnel-list").inner_text(), f"{dataset_id}: empty filter message")
+        self.page.select_option("#filter-association", "all")
+        self.page.click("#open-qc")
+        qc_text = self.page.locator("#dialog-content").inner_text()
+        self.check(
+            payload["analysis"]["ensemble_id"] in qc_text and "independently verified" in qc_text and "Comparison tolerance" in qc_text,
+            f"{dataset_id}: dataset QC dialog opens with provenance",
+        )
+        self.page.click("#close-dialog")
+        links = self.page.locator("#export-links a.export-link").evaluate_all("links=>links.map(a=>({download:a.download,href:a.getAttribute('href')}))")
+        expected_names = payload["exports"]["documents"]
+        self.check(
+            [link["download"] for link in links] == expected_names
+            and all("absolute_tolerance=2" in link["href"] and "relative_tolerance=0" in link["href"] for link in links),
+            f"{dataset_id}: deterministic export links", links[:2],
+        )
+        self.page.fill("#tol-absolute", "1000000")
+        self.page.fill("#tol-relative", "0")
+        self.page.click("#apply-tolerance")
+        self.page.wait_for_function(
+            "() => !tunnelomeApp.state.loading && tunnelomeApp.state.payload.analysis.analysis_configuration.absolute_tolerance_angstrom === 1000000 && document.getElementById('export-links').querySelector('a').getAttribute('href').includes('absolute_tolerance=1000000')",
+            timeout=240000,
+        )
+        self.page.wait_for_function(
+            """() => { const app=tunnelomeApp, p=app.state.payload; return app.state.viewer.proteinByStructure.size===p.structures.length && app.state.viewer.records.length===p.analysis.tunnel_count*2+p.structures.length; }""",
+            timeout=120000,
+        )
+        equivalent = self.page.evaluate("() => tunnelomeApp.state.payload.analysis.pairwise_similarity.equivalent_matrix.every(row=>row.every(Boolean))")
+        self.check(equivalent, f"{dataset_id}: configurable tolerance recomputes equivalence via unchanged core")
+        self.check("1000000" in self.page.locator("#tolerance-note").inner_text(), f"{dataset_id}: active tolerance caveat shown")
+        self.page.fill("#tol-absolute", "2")
+        self.page.fill("#tol-relative", "0")
+        self.page.click("#apply-tolerance")
+        self.page.wait_for_function("() => !tunnelomeApp.state.loading && tunnelomeApp.state.payload.analysis.analysis_configuration.absolute_tolerance_angstrom === 2")
+        self.page.wait_for_function(
+            """() => { const app=tunnelomeApp, p=app.state.payload; return app.state.viewer.proteinByStructure.size===p.structures.length && app.state.viewer.records.length===p.analysis.tunnel_count*2+p.structures.length; }""",
+            timeout=120000,
+        )
 
     def capture(self, payload: dict) -> None:
         dataset_id = payload["dataset"]["id"]
@@ -198,11 +298,14 @@ class BrowserAudit:
         self.wait_selected(first)
         self.page.click("#reset-camera")
         self.page.wait_for_timeout(800)
-        main_path = self.output_dir / f'07A_workbench_{"CYP3A4" if dataset_id == "cyp3a4" else "synthetic"}.png'
+        main_path = self.output_dir / f'09B1_workbench_{"CYP3A4" if dataset_id == "cyp3a4" else "synthetic"}.png'
         self.page.screenshot(path=str(main_path), full_page=True)
         if dataset_id == "synthetic":
             self.page.click("#open-provenance")
-            self.page.screenshot(path=str(self.output_dir / "07A_provenance_synthetic.png"), full_page=True)
+            self.page.screenshot(path=str(self.output_dir / "09B1_provenance_synthetic.png"), full_page=True)
+            self.page.click("#close-dialog")
+            self.page.click("#open-qc")
+            self.page.screenshot(path=str(self.output_dir / "09B1_qc_synthetic.png"), full_page=True)
             self.page.click("#close-dialog")
 
     def test_unconfigured_error(self) -> None:
@@ -212,6 +315,11 @@ class BrowserAudit:
         self.page.wait_for_function("() => !tunnelomeApp.state.loading && !document.getElementById('notice').hidden")
         text = self.page.locator("#notice").inner_text()
         self.check("--cyp3a4-root" in text and "No partial dataset" in text and self.page.evaluate("() => tunnelomeApp.state.payload.dataset.id") == "synthetic", "Rejected genuine load retains validated synthetic dataset with actionable error", text)
+        expected = [item for item in self.console_errors if "409" in item and "Failed to load resource" in item]
+        for item in expected:
+            self.console_errors.remove(item)
+        if expected:
+            self.check(True, "Unconfigured genuine request produces only the expected browser-native 409 console observation", expected)
         self.page.select_option("#dataset-select", "synthetic")
 
 
@@ -245,6 +353,7 @@ def main() -> int:
                 audit.test_visibility_and_camera(synthetic)
                 audit.test_molstar_pick(synthetic)
                 audit.test_dialogs(synthetic)
+                audit.test_controls_and_exports(synthetic)
                 audit.capture(synthetic)
                 if args.cyp3a4_root:
                     genuine = audit.load_dataset("cyp3a4")

@@ -1,6 +1,26 @@
 export const TUNNEL_COLORS = ['#20b8aa', '#f2a65a', '#72a7ef', '#dd76a5', '#a5d76e', '#b59ce8', '#f08080'];
 
-export const shortName = member => `${member.pdb_id.toUpperCase()} · T${member.tunnel_number}`;
+export const domainShort = member => {
+  const domain = String(member.domain_id || '');
+  const prefix = `${member.pdb_id}_${member.chain_id}_`.toLowerCase();
+  return domain.toLowerCase().startsWith(prefix) ? domain.slice(prefix.length) : domain;
+};
+
+/** Compact but unambiguous: structure · chain · domain · tunnel number. */
+export const shortName = member => `${member.pdb_id.toUpperCase()}·${member.chain_id}·D${domainShort(member)}·T${member.tunnel_number}`;
+
+export const identity = member => ({
+  structure: String(member.pdb_id).toUpperCase(),
+  chain: member.chain_id,
+  domain: member.domain_id,
+  tunnel: `T${member.tunnel_number}`,
+  tunnelId: member.tunnel_id,
+});
+
+export const fullIdentity = member => {
+  const item = identity(member);
+  return `${item.structure} · chain ${item.chain} · domain ${item.domain} · tunnel ${item.tunnel} (${item.tunnelId})`;
+};
 export const hexToInt = hex => Number.parseInt(hex.slice(1), 16);
 export const formatNumber = (value, digits = 3) => Number(value).toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 export const escapeHtml = value => String(value).replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
@@ -13,10 +33,12 @@ function atomRecord(serial, name, residue, point, element) {
 
 /** Standard PDB is a Mol* transport only; full-precision values stay in analysis JSON. */
 export function centerlinePdb(member) {
+  const item = identity(member);
   const lines = [
     `HEADER    TUNNEL CENTERLINE ${member.tunnel_id}`,
     'REMARK   1 ALIGNED CARTESIAN COORDINATES IN ANGSTROM; PDB PRECISION 0.001 A',
     `REMARK   2 SOURCE MEMBER ${member.tunnel_id}`,
+    `REMARK   3 STRUCTURE ${item.structure} CHAIN ${item.chain} DOMAIN ${item.domain} TUNNEL ${item.tunnel}`,
   ];
   member.points.forEach((point, index) => {
     const name = `C${(index + 1).toString(36).toUpperCase()}`;

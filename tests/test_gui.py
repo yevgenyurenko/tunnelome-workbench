@@ -37,9 +37,114 @@ class DatasetLoaderTests(unittest.TestCase):
         self.assertEqual(payload["analysis"]["tunnel_count"], 2)
         self.assertEqual(payload["analysis"]["point_count_total"], 9)
         self.assertEqual(len(payload["structures"]), 2)
-        for structure in payload["structures"]:
-            self.assertEqual(hashlib.sha256(structure["data"].encode("utf-8")).hexdigest(), structure["sha256"])
         self.assertFalse(payload["validation"]["unit_conversion_performed"])
+        self.assertFalse(payload["validation"]["structures_embedded_in_dataset_payload"])
+        self.assertTrue(payload["validation"]["lazy_structure_endpoint"])
+        for structure in payload["structures"]:
+            self.assertNotIn("data", structure)
+            fetched = self.loader.get_structure("synthetic", structure["structure_id"])
+            encoded = fetched["data"].encode("utf-8")
+            self.assertEqual(hashlib.sha256(encoded).hexdigest(), structure["sha256"])
+            self.assertEqual(len(encoded), structure["size_bytes"])
+            self.assertEqual(fetched["frame_reference_id"], payload["analysis"]["alignment_reference"]["reference_id"])
+        self.assertEqual(
+            set(payload["structure_associations"].values()),
+            {item["structure_id"] for item in payload["structures"]},
+        )
+
+    def test_identical_aligned_representations_are_deduplicated_with_associations(self) -> None:
+        import shutil
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            shutil.copytree(REPO_ROOT / "examples" / "synthetic_ensemble" / "fixtures", root / "fixtures")
+            aligned = root / "fixtures" / "aligned" / "9SY1_overprot.pdb"
+            encoded = aligned.read_bytes()
+            digest = hashlib.sha256(encoded).hexdigest()
+            analysis = {
+                "alignment_reference": {"reference_id": "synthetic-shared-reference"},
+                "members": [
+                    {
+                        "tunnel_id": f"9sy1_A_01_tunnel_{number}",
+                        "pdb_id": "9sy1",
+                        "chain_id": "A",
+                        "domain_id": "9sy1_A_01",
+                        "provenance": {"sources": {"aligned_structure": {
+                            "path": "fixtures/aligned/9SY1_overprot.pdb",
+                            "sha256": digest,
+                            "size_bytes": len(encoded),
+                        }}},
+                    }
+                    for number in (1, 2)
+                ],
+            }
+            structures, data_by_structure, associations = self.loader._deduplicate_structures(root, analysis)
+            self.assertEqual(len(structures), 1)
+            structure = structures[0]
+            self.assertEqual(structure["structure_id"], "9SY1")
+            self.assertEqual(structure["tunnel_ids"], ["9sy1_A_01_tunnel_1", "9sy1_A_01_tunnel_2"])
+            self.assertEqual(structure["tunnel_count"], 2)
+            self.assertEqual(structure["chain_ids"], ["A"])
+            self.assertEqual(structure["domain_ids"], ["9sy1_A_01"])
+            self.assertEqual(associations, {
+                "9sy1_A_01_tunnel_1": "9SY1",
+                "9sy1_A_01_tunnel_2": "9SY1",
+            })
+            self.assertEqual(list(data_by_structure), ["9SY1"])
+            self.assertEqual(data_by_structure["9SY1"]["sha256"], digest)
+
+    def test_tolerance_validation_and_distance_invariance(self) -> None:
+        default = self.loader.load("synthetic")
+        self.assertEqual(default["analysis"]["analysis_configuration"]["absolute_tolerance_angstrom"], 2.0)
+        self.assertEqual(default["analysis"]["analysis_configuration"]["relative_tolerance"], 0.0)
+        custom = self.loader.load("synthetic", absolute_tolerance=1_000_000.0, relative_tolerance=0.0)
+        self.assertEqual(custom["analysis"]["analysis_configuration"]["absolute_tolerance_angstrom"], 1_000_000.0)
+        self.assertEqual(
+            custom["analysis"]["pairwise_similarity"]["symmetric_distance_matrix"],
+            default["analysis"]["pairwise_similarity"]["symmetric_distance_matrix"],
+        )
+        self.assertTrue(all(
+            pair["absolute_tolerance_angstrom"] == 1_000_000.0
+            for pair in custom["analysis"]["pairwise_similarity"]["pairs"]
+        ))
+        self.assertTrue(all(
+            value for row in custom["analysis"]["pairwise_similarity"]["equivalent_matrix"] for value in row
+        ))
+        for kwargs in ({"absolute_tolerance": -1}, {"relative_tolerance": "nan"}, {"absolute_tolerance": True}):
+            with self.subTest(kwargs=kwargs), self.assertRaises(DatasetError) as caught:
+                self.loader.load("synthetic", **kwargs)
+            self.assertEqual(caught.exception.status, 400)
+            self.assertEqual(caught.exception.code, "invalid_tolerance")
+
+    def test_deterministic_exports_match_unchanged_core_exporter(self) -> None:
+        import tempfile
+
+        from tunnelome_core.comparative import comparative_csv_documents, write_comparative_outputs
+
+        payload = self.loader.load("synthetic")
+        with tempfile.TemporaryDirectory() as temporary:
+            hashes = write_comparative_outputs(payload["analysis"], temporary)
+            self.assertEqual(
+                set(hashes),
+                {"comparative_analysis.json", "tunnel_metrics.csv", "radius_profiles.csv",
+                 "pairwise_similarity.csv", "pairwise_distance_matrix.csv", "pairwise_equivalence_matrix.csv"},
+            )
+            for name, digest in hashes.items():
+                body, media_type = self.loader.export_document("synthetic", name)
+                self.assertEqual(hashlib.sha256(body).hexdigest(), digest, name)
+                self.assertTrue(media_type.startswith("application/json" if name.endswith(".json") else "text/csv"))
+        custom = self.loader.load("synthetic", absolute_tolerance=1_000_000.0, relative_tolerance=0.0)
+        expected = comparative_csv_documents(custom["analysis"])["pairwise_similarity.csv"].encode("utf-8")
+        actual, _ = self.loader.export_document(
+            "synthetic", "pairwise_similarity.csv",
+            absolute_tolerance=1_000_000.0, relative_tolerance=0.0,
+        )
+        self.assertEqual(actual, expected)
+        with self.assertRaises(DatasetError) as caught:
+            self.loader.export_document("synthetic", "unknown.csv")
+        self.assertEqual(caught.exception.status, 404)
+        self.assertEqual(caught.exception.code, "export_not_found")
 
     def test_catalog_and_unconfigured_genuine_error_are_actionable(self) -> None:
         catalog = self.loader.catalog()
@@ -173,6 +278,68 @@ class HttpApplicationTests(unittest.TestCase):
         except urllib.error.HTTPError as error:
             return error.code, json.load(error)
 
+    def fetch(self, path: str) -> tuple[int, bytes, dict]:
+        try:
+            with urllib.request.urlopen(self.base + path, timeout=60) as response:
+                return response.status, response.read(), dict(response.headers)
+        except urllib.error.HTTPError as error:
+            return error.code, error.read(), dict(error.headers)
+
+    def test_lazy_structure_route_and_dedup_metadata(self) -> None:
+        status, payload = self.request("/api/datasets/synthetic")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(payload["structures"]), 2)
+        structure = payload["structures"][0]
+        self.assertNotIn("data", structure)
+        self.assertFalse(payload["validation"]["structures_embedded_in_dataset_payload"])
+        status, body = self.request(f"/api/datasets/synthetic/structures/{structure['structure_id']}")
+        self.assertEqual(status, 200)
+        self.assertEqual(hashlib.sha256(body["data"].encode("utf-8")).hexdigest(), structure["sha256"])
+        self.assertEqual(body["structure_id"], structure["structure_id"])
+        status, error = self.request("/api/datasets/synthetic/structures/UNKNOWN")
+        self.assertEqual(status, 404)
+        self.assertEqual(error["code"], "structure_not_found")
+
+    def test_tolerance_query_and_validation_over_http(self) -> None:
+        _, default = self.request("/api/datasets/synthetic")
+        status, custom = self.request("/api/datasets/synthetic?absolute_tolerance=1000000&relative_tolerance=0")
+        self.assertEqual(status, 200)
+        self.assertEqual(custom["analysis"]["analysis_configuration"]["absolute_tolerance_angstrom"], 1_000_000.0)
+        self.assertEqual(
+            custom["analysis"]["pairwise_similarity"]["symmetric_distance_matrix"],
+            default["analysis"]["pairwise_similarity"]["symmetric_distance_matrix"],
+        )
+        self.assertTrue(all(value for row in custom["analysis"]["pairwise_similarity"]["equivalent_matrix"] for value in row))
+        self.assertTrue(all(
+            pair["absolute_tolerance_angstrom"] == 1_000_000.0
+            for pair in custom["analysis"]["pairwise_similarity"]["pairs"]
+        ))
+        for query in ("absolute_tolerance=-1", "relative_tolerance=nan", "absolute_tolerance=abc"):
+            status, error = self.request(f"/api/datasets/synthetic?{query}")
+            self.assertEqual(status, 400, query)
+            self.assertEqual(error["code"], "invalid_tolerance")
+
+    def test_export_downloads_are_byte_identical_core_outputs(self) -> None:
+        import tempfile
+
+        from tunnelome_core.comparative import write_comparative_outputs
+
+        _, payload = self.request("/api/datasets/synthetic")
+        with tempfile.TemporaryDirectory() as temporary:
+            hashes = write_comparative_outputs(payload["analysis"], temporary)
+            for name, digest in hashes.items():
+                status, body, headers = self.fetch(
+                    f"/api/datasets/synthetic/exports/{name}?absolute_tolerance=2&relative_tolerance=0"
+                )
+                self.assertEqual(status, 200, name)
+                self.assertEqual(hashlib.sha256(body).hexdigest(), digest, name)
+                self.assertIn("attachment", headers.get("Content-Disposition", "").lower())
+                self.assertIn(name, headers.get("Content-Disposition", ""))
+                self.assertIn("no-store", headers.get("Cache-Control", "").lower())
+        status, error = self.request("/api/datasets/synthetic/exports/unknown.csv")
+        self.assertEqual(status, 404)
+        self.assertEqual(error["code"], "export_not_found")
+
     def test_health_catalog_and_synthetic_routes(self) -> None:
         self.assertEqual(self.request("/api/health")[0], 200)
         self.assertEqual(self.request("/api/datasets")[0], 200)
@@ -193,6 +360,10 @@ class HttpApplicationTests(unittest.TestCase):
         self.assertIn("Tunnelome Workbench", html)
         self.assertIn("/static/vendor/molstar/molstar.js", html)
         self.assertIn('id="genuine-setup-hint"', html)
+        for expected_id in ("search-input", "filter-structure", "filter-association", "filter-qc",
+                            "show-filtered", "hide-filtered", "tol-absolute", "tol-relative",
+                            "apply-tolerance", "export-links", "open-qc", "stat-structures"):
+            self.assertIn(f'id="{expected_id}"', html)
         with urllib.request.urlopen(self.base + "/static/app.js", timeout=10) as response:
             app_js = response.read().decode("utf-8")
         self.assertEqual(response.status, 200)
