@@ -1,0 +1,542 @@
+#!/usr/bin/env python3
+"""Cross-platform graphical desktop launcher for Tunnelome Workbench.
+
+Wraps the unchanged ``tunnelome_gui.server.create_server`` without modifying
+``tunnelome_core`` or ``tunnelome_gui``.
+
+Features:
+- No terminal window required on Windows (runs cleanly under ``pythonw.exe``).
+- Per-user writable state & log directories (never writes to install folder).
+- Safe automatic port selection when the default port is occupied (with
+  ``--strict-port`` option to fail loudly for diagnostic testing).
+- Automatic browser opening (disabled via ``--no-browser`` or
+  ``TUNNELOME_NO_BROWSER=1``).
+- Actionable native error dialogs (Win32 MessageBoxW on Windows; zenity /
+  kdialog / notify-send on Linux) plus structured launcher logs.
+- Clean shutdown via native Windows status window ("Stop & Exit" / window
+  close), POSIX SIGTERM/SIGINT, or ``--stop`` (reads per-user ``instance.json``
+  and calls a loopback shutdown endpoint authenticated by a per-session token).
+- Strictly loopback-only and 100% offline operation.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ctypes
+import errno
+import hmac
+import json
+import os
+import secrets
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+import webbrowser
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+# Ensure application root is importable when launched directly via script path.
+_HERE = Path(__file__).resolve().parent
+APP_ROOT = _HERE.parent if _HERE.name == "packaging" else _HERE
+if str(APP_ROOT) not in sys.path:
+    sys.path.insert(0, str(APP_ROOT))
+
+from tunnelome_gui.server import create_server  # noqa: E402
+
+APP_NAME = "Tunnelome Workbench"
+DEFAULT_HOST = "127.0.0.1"
+DEFAULT_PORT = 8000
+PORT_SCAN_RANGE = 25
+
+
+def state_dir() -> Path:
+    """Return a per-user writable directory for logs and instance state."""
+    override = os.environ.get("TUNNELOME_STATE_DIR")
+    if override:
+        base = Path(override).expanduser()
+    elif os.name == "nt":
+        local = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+        base = Path(local) / "TunnelomeWorkbench"
+    else:
+        xdg = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
+        base = Path(xdg) / "tunnelome-workbench"
+    base.mkdir(parents=True, exist_ok=True)
+    return base
+
+
+def log_path() -> Path:
+    directory = state_dir() / "logs"
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory / "launcher.log"
+
+
+def instance_file() -> Path:
+    return state_dir() / "instance.json"
+
+
+def _log(message: str) -> None:
+    timestamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    line = f"[{timestamp}] {message}\n"
+    try:
+        with log_path().open("a", encoding="utf-8") as handle:
+            handle.write(line)
+    except OSError:
+        pass
+    try:
+        if sys.stderr is not None:
+            sys.stderr.write(line)
+            sys.stderr.flush()
+    except OSError:
+        pass
+
+
+def _show_error_dialog(title: str, message: str) -> None:
+    """Show a native GUI error dialog when available, without requiring tkinter."""
+    if os.environ.get("TUNNELOME_NO_DIALOGS") == "1":
+        return
+    try:
+        if os.name == "nt":
+            # MB_OK | MB_ICONERROR | MB_SETFOREGROUND
+            ctypes.windll.user32.MessageBoxW(0, message, title, 0x00000010 | 0x00010000)
+            return
+        if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
+            for cmd in (
+                ["zenity", "--error", "--title", title, "--text", message],
+                ["kdialog", "--title", title, "--error", message],
+                ["notify-send", "--urgency=critical", title, message],
+            ):
+                if shutil.which(cmd[0]):
+                    subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    return
+    except Exception:
+        pass
+
+
+def _is_port_busy_error(exc: OSError) -> bool:
+    return (
+        exc.errno in {errno.EADDRINUSE, 10048, 10013}
+        or "already in use" in str(exc).lower()
+        or "only one usage of each socket address" in str(exc).lower()
+    )
+
+
+def _bind_server_with_safe_port(
+    host: str,
+    requested_port: int,
+    *,
+    strict_port: bool,
+    external_root: str | None,
+) -> tuple[Any, int, bool]:
+    """Bind server on requested_port, or fall back cleanly if occupied."""
+    if requested_port == 0:
+        server = create_server(host, 0, external_root=external_root, repo_root=APP_ROOT)
+        return server, int(server.server_address[1]), False
+
+    candidates = [requested_port] if strict_port else [requested_port + i for i in range(PORT_SCAN_RANGE)]
+    last_error: OSError | None = None
+    for candidate in candidates:
+        if candidate > 65535:
+            break
+        try:
+            server = create_server(host, candidate, external_root=external_root, repo_root=APP_ROOT)
+            return server, int(server.server_address[1]), candidate != requested_port
+        except OSError as exc:
+            last_error = exc
+            if _is_port_busy_error(exc):
+                if strict_port:
+                    raise
+                continue
+            raise
+
+    # Final fallback to an OS-assigned ephemeral loopback port.
+    if not strict_port:
+        server = create_server(host, 0, external_root=external_root, repo_root=APP_ROOT)
+        return server, int(server.server_address[1]), True
+    assert last_error is not None
+    raise last_error
+
+
+def _write_instance_state(pid: int, host: str, port: int, stop_token: str) -> None:
+    payload = {
+        "pid": pid,
+        "host": host,
+        "port": port,
+        "url": f"http://{host}:{port}/",
+        "stop_token": stop_token,
+        "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+    tmp = instance_file().with_suffix(".tmp")
+    tmp.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    tmp.replace(instance_file())
+
+
+def _clear_instance_state(expected_pid: int) -> None:
+    path = instance_file()
+    if not path.is_file():
+        return
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if data.get("pid") == expected_pid:
+            path.unlink(missing_ok=True)
+    except Exception:
+        pass
+
+
+def _read_instance_state() -> dict[str, Any] | None:
+    path = instance_file()
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else None
+    except Exception:
+        return None
+
+
+def _is_healthy(url: str, timeout: float = 1.0) -> bool:
+    try:
+        with urllib.request.urlopen(url.rstrip("/") + "/api/health", timeout=timeout) as resp:
+            return resp.status == 200
+    except Exception:
+        return False
+
+
+def stop_running_instance(timeout: float = 5.0) -> int:
+    """Request authenticated clean shutdown of a running Tunnelome Workbench instance.
+
+    Never terminates arbitrary processes by PID alone (a stale ``instance.json``
+    may reference an unrelated recycled PID).
+    """
+    info = _read_instance_state()
+    if not info:
+        _log("Stop requested, but no running instance state file was found.")
+        return 0
+    pid = int(info.get("pid", 0))
+    url = str(info.get("url", ""))
+    token = str(info.get("stop_token", ""))
+    if url and token:
+        stop_url = url.rstrip("/") + f"/__desktop_shutdown?token={token}"
+        try:
+            req = urllib.request.Request(stop_url, method="POST")
+            with urllib.request.urlopen(req, timeout=2.0) as resp:
+                if resp.status == 200:
+                    deadline = time.monotonic() + timeout
+                    while time.monotonic() < deadline and _is_healthy(url, timeout=0.4):
+                        time.sleep(0.15)
+                    instance_file().unlink(missing_ok=True)
+                    _log(f"Cleanly stopped running instance (PID {pid}).")
+                    return 0
+        except urllib.error.HTTPError as exc:
+            _log(f"Authenticated shutdown rejected (HTTP {exc.code}) for {url}; refusing PID-only termination.")
+            return 1
+        except Exception as exc:
+            _log(f"Loopback stop endpoint unreachable for PID {pid}: {exc}")
+
+    # Stale or unreachable state file: never kill by PID alone.
+    if url and _is_healthy(url, timeout=0.4):
+        _log(f"Server at {url} is still healthy but authenticated shutdown failed; refusing PID-only kill.")
+        return 1
+
+    instance_file().unlink(missing_ok=True)
+    _log(f"Removed stale instance state for PID {pid} without signaling any process.")
+    return 0
+
+
+def _attach_shutdown_route(server: Any, stop_token: str, request_stop: callable) -> None:
+    """Attach a token-protected loopback POST /__desktop_shutdown handler.
+
+    All other POST requests (for example ``/api/datasets/open``) are delegated
+    to ``super().do_POST()`` so existing application routes and Host/Origin
+    checks remain intact.
+    """
+    base_cls = server.RequestHandlerClass
+    from urllib.parse import parse_qs, urlsplit
+
+    class DesktopWorkbenchHandler(base_cls):  # type: ignore[valid-type,misc]
+        def do_POST(self) -> None:  # noqa: N802 - stdlib handler API
+            parsed = urlsplit(self.path)
+            if parsed.path == "/__desktop_shutdown":
+                supplied = (parse_qs(parsed.query).get("token") or [""])[0]
+                if not supplied or not hmac.compare_digest(supplied, stop_token):
+                    body = b'{"error":"invalid_shutdown_token"}\n'
+                    self.send_response(403)
+                    self.send_header("Content-Type", "application/json; charset=utf-8")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                body = b'{"status":"stopping"}\n'
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+                threading.Thread(target=request_stop, daemon=True).start()
+                return
+            if hasattr(super(), "do_POST"):
+                super().do_POST()  # type: ignore[misc]
+                return
+            self.send_response(404)
+            self.end_headers()
+
+        def log_message(self, message: str, *args: Any) -> None:
+            # Avoid printing to None stderr under pythonw.exe.
+            _log(f"[http] {self.address_string()} - {message % args}")
+
+    server.RequestHandlerClass = DesktopWorkbenchHandler
+
+
+def _run_windows_control_window(url: str, port_changed: bool, stop_callback: callable) -> None:
+    """Minimal native Win32 control window (zero console, zero external deps)."""
+    user32 = ctypes.windll.user32
+    kernel32 = ctypes.windll.kernel32
+    gdi32 = ctypes.windll.gdi32
+
+    WNDPROC = ctypes.WINFUNCTYPE(
+        ctypes.c_ssize_t, ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t
+    )
+
+    WM_DESTROY = 0x0002
+    WM_CLOSE = 0x0010
+    WM_COMMAND = 0x0111
+    WM_CTLCOLORSTATIC = 0x0138
+    WS_OVERLAPPED = 0x00000000
+    WS_CAPTION = 0x00C00000
+    WS_SYSMENU = 0x00080000
+    WS_MINIMIZEBOX = 0x00020000
+    WS_VISIBLE = 0x10000000
+    WS_CHILD = 0x40000000
+    BS_PUSHBUTTON = 0x00000000
+    ID_OPEN = 101
+    ID_STOP = 102
+
+    hwnd_ref: dict[str, int] = {"hwnd": 0}
+    user32.DefWindowProcW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
+    user32.DefWindowProcW.restype = ctypes.c_ssize_t
+
+    class WNDCLASSW(ctypes.Structure):
+        _fields_ = [
+            ("style", ctypes.c_uint),
+            ("lpfnWndProc", WNDPROC),
+            ("cbClsExtra", ctypes.c_int),
+            ("cbWndExtra", ctypes.c_int),
+            ("hInstance", ctypes.c_void_p),
+            ("hIcon", ctypes.c_void_p),
+            ("hCursor", ctypes.c_void_p),
+            ("hbrBackground", ctypes.c_void_p),
+            ("lpszMenuName", ctypes.c_wchar_p),
+            ("lpszClassName", ctypes.c_wchar_p),
+        ]
+
+    class MSG(ctypes.Structure):
+        _fields_ = [
+            ("hwnd", ctypes.c_void_p),
+            ("message", ctypes.c_uint),
+            ("wParam", ctypes.c_size_t),
+            ("lParam", ctypes.c_ssize_t),
+            ("time", ctypes.c_uint),
+            ("pt_x", ctypes.c_long),
+            ("pt_y", ctypes.c_long),
+        ]
+
+    def wnd_proc(hwnd, msg, wparam, lparam):
+        if msg == WM_COMMAND:
+            cmd_id = wparam & 0xFFFF
+            if cmd_id == ID_OPEN:
+                webbrowser.open(url)
+                return 0
+            if cmd_id == ID_STOP:
+                user32.DestroyWindow(hwnd)
+                return 0
+        elif msg == WM_CLOSE:
+            user32.DestroyWindow(hwnd)
+            return 0
+        elif msg == WM_DESTROY:
+            stop_callback()
+            user32.PostQuitMessage(0)
+            return 0
+        elif msg == WM_CTLCOLORSTATIC:
+            gdi32.SetBkMode(wparam, 1)
+            return user32.GetSysColorBrush(15)
+        return user32.DefWindowProcW(hwnd, msg, wparam, lparam)
+
+    proc = WNDPROC(wnd_proc)
+    hinst = kernel32.GetModuleHandleW(None)
+    class_name = "TunnelomeWorkbenchControlWindow"
+
+    wc = WNDCLASSW()
+    wc.lpfnWndProc = proc
+    wc.hInstance = hinst
+    wc.lpszClassName = class_name
+    wc.hbrBackground = 16  # COLOR_BTNFACE + 1
+    wc.hCursor = user32.LoadCursorW(None, 32512)  # IDC_ARROW
+    ico_path = APP_ROOT / "packaging" / "assets" / "tunnelome.ico"
+    if ico_path.is_file():
+        wc.hIcon = user32.LoadImageW(None, str(ico_path), 1, 0, 0, 0x00000010 | 0x00000040)
+
+    user32.RegisterClassW(ctypes.byref(wc))
+
+    style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_VISIBLE
+    hwnd = user32.CreateWindowExW(
+        0,
+        class_name,
+        "Tunnelome Workbench",
+        style,
+        200,
+        200,
+        430,
+        180,
+        None,
+        None,
+        hinst,
+        None,
+    )
+    hwnd_ref["hwnd"] = hwnd
+
+    note = " (default port was busy)" if port_changed else ""
+    label = f"Local server running offline at:\n{url}{note}\nClose this window or click Stop && Exit to shut down cleanly."
+    user32.CreateWindowExW(
+        0, "STATIC", label, WS_CHILD | WS_VISIBLE,
+        18, 16, 382, 58, hwnd, None, hinst, None,
+    )
+    user32.CreateWindowExW(
+        0, "BUTTON", "Open in Browser", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+        18, 88, 180, 34, hwnd, ID_OPEN, hinst, None,
+    )
+    user32.CreateWindowExW(
+        0, "BUTTON", "Stop & Exit", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+        214, 88, 180, 34, hwnd, ID_STOP, hinst, None,
+    )
+
+    msg = MSG()
+    while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+        user32.TranslateMessage(ctypes.byref(msg))
+        user32.DispatchMessageW(ctypes.byref(msg))
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Tunnelome Workbench desktop launcher.")
+    parser.add_argument("--host", default=DEFAULT_HOST, choices=("127.0.0.1", "localhost"))
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    parser.add_argument("--strict-port", action="store_true", help="Fail loudly if the requested port is busy.")
+    parser.add_argument("--cyp3a4-root", help="Optional authorized local CYP3A4 fixture root.")
+    parser.add_argument("--no-browser", action="store_true", help="Do not open the system web browser.")
+    parser.add_argument("--headless", action="store_true", help="Run without a native desktop control window.")
+    parser.add_argument("--stop", action="store_true", help="Cleanly stop any running Tunnelome Workbench instance.")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    if args.stop:
+        return stop_running_instance()
+
+    no_browser = args.no_browser or os.environ.get("TUNNELOME_NO_BROWSER") == "1"
+    no_window = args.headless or os.environ.get("TUNNELOME_NO_WINDOW") == "1"
+
+    try:
+        server, bound_port, port_changed = _bind_server_with_safe_port(
+            args.host,
+            args.port,
+            strict_port=args.strict_port,
+            external_root=args.cyp3a4_root,
+        )
+    except OSError as exc:
+        if _is_port_busy_error(exc):
+            msg = (
+                f"Port {args.port} on {args.host} is already in use.\n\n"
+                f"Another Tunnelome Workbench window or program is listening on port {args.port}.\n"
+                f"Close the other program, or launch without --strict-port to pick a free port automatically.\n\n"
+                f"Log: {log_path()}"
+            )
+        else:
+            msg = (
+                f"Could not start Tunnelome Workbench on {args.host}:{args.port}.\n\n"
+                f"Error: {exc}\n\n"
+                f"Log: {log_path()}"
+            )
+        _log(f"STARTUP ERROR: {msg.replace(chr(10), ' ')}")
+        _show_error_dialog(f"{APP_NAME} — Startup Error", msg)
+        return 2
+    except Exception as exc:
+        msg = (
+            f"Unexpected error starting Tunnelome Workbench.\n\n"
+            f"Error: {exc}\n\n"
+            f"Log: {log_path()}"
+        )
+        _log(f"STARTUP ERROR: {msg.replace(chr(10), ' ')}")
+        _show_error_dialog(f"{APP_NAME} — Startup Error", msg)
+        return 1
+
+    url = f"http://{args.host}:{bound_port}/"
+    stop_token = secrets.token_urlsafe(24)
+    stop_event = threading.Event()
+
+    def request_stop() -> None:
+        if not stop_event.is_set():
+            stop_event.set()
+            try:
+                server.shutdown()
+            except Exception:
+                pass
+
+    _attach_shutdown_route(server, stop_token, request_stop)
+    _write_instance_state(os.getpid(), args.host, bound_port, stop_token)
+    _log(f"Started {APP_NAME} PID={os.getpid()} URL={url} port_changed={port_changed} app_root={APP_ROOT}")
+
+    def _signal_handler(signum: int, _frame: Any) -> None:
+        _log(f"Received signal {signum}; shutting down cleanly.")
+        threading.Thread(target=request_stop, daemon=True).start()
+
+    for sig_name in ("SIGINT", "SIGTERM"):
+        sig = getattr(signal, sig_name, None)
+        if sig is not None:
+            try:
+                signal.signal(sig, _signal_handler)
+            except (OSError, ValueError):
+                pass
+
+    if not no_browser:
+        def _open_when_ready() -> None:
+            for _ in range(20):
+                if _is_healthy(url, timeout=0.4):
+                    break
+                time.sleep(0.1)
+            try:
+                webbrowser.open(url)
+            except Exception as exc:
+                _log(f"Failed to open browser automatically: {exc}")
+
+        threading.Thread(target=_open_when_ready, daemon=True).start()
+
+    try:
+        if os.name == "nt" and not no_window:
+            server_thread = threading.Thread(target=server.serve_forever, daemon=True)
+            server_thread.start()
+            _run_windows_control_window(url, port_changed, request_stop)
+            server_thread.join(timeout=3.0)
+        else:
+            server.serve_forever()
+    except KeyboardInterrupt:
+        _log("KeyboardInterrupt received; stopping.")
+    finally:
+        stop_event.set()
+        try:
+            server.server_close()
+        except Exception:
+            pass
+        _clear_instance_state(os.getpid())
+        _log(f"Stopped {APP_NAME} PID={os.getpid()} cleanly.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
