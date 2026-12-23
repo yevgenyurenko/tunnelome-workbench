@@ -127,9 +127,17 @@ domain chain. Both stages enforce this fail-closed:
   coordinates). The accepted evidence is stored as
   `cross_chain_transform_association` on the member.
 
-Negative regression tests cover both missing and tampered aligned-chain
-evidence in the adapter and the importer (`tests/test_import_prepare.py`).
-Members without `mole_structure_chain_id` (domain-chain subsets) are unchanged.
+Cross-chain coverage matches atoms by **serial-independent** identity
+`(model, chain, atom name, altloc, resname, resseq, insertion code)` because an
+OverProt aligned PDB can renumber a non-domain chain while preserving every
+atom identity and coordinate (genuine `7kvh`: original chain-B serials start at
+3659, aligned at 3755; 3540/3540 identities shared, 0 serial-preserving
+matches). Identity-set equality is exact, ambiguous identities fail closed and
+coordinates are compared exactly; the domain-chain verification keeps its
+serial-inclusive contract. Negative regression tests cover missing and tampered
+aligned-chain evidence, and a serial-renumbered positive case
+(`tests/test_import_prepare.py`). Members without `mole_structure_chain_id`
+(domain-chain subsets) are unchanged.
 
 ## Tolerance and QC policy (no silent relaxation)
 

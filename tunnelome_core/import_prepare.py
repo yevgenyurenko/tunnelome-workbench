@@ -45,6 +45,7 @@ from .ensemble import (
     ASSOCIATION_POLICY_REQUIRE_VERIFIED,
     REFERENCE_PREFIX,
     SCHEMA_VERSION,
+    _serial_free_atom_identity,
     _structure_atoms,
     _verify_source,
 )
@@ -203,11 +204,15 @@ def measure_transform_residuals(
     chain_id: str,
     domain_id: str,
     chain_count_cache: dict[Path, dict[str, int]] | None = None,
+    *,
+    serial_free: bool = False,
 ) -> dict[str, Any]:
     """Measure RMS/max deviation between R*p+t of original and aligned atoms.
 
     Read-only diagnostic used as tolerance evidence. It never accepts/rejects
-    data and never modifies coordinates.
+    data and never modifies coordinates. ``serial_free=True`` matches atoms by
+    serial-independent identity (used for declared cross-chain MOLE subsets,
+    where the aligned PDB may renumber serials; e.g. genuine 7KVH chain B).
     """
     from .models import FrameIdentity
 
@@ -217,26 +222,57 @@ def measure_transform_residuals(
         target_frame=FrameIdentity.reference_frame(FRAME_NAME, "measure"),
     )
     original_all = _structure_atoms(structure_path, None, f"measure_original:{domain_id}")
-    original = {k: v for k, v in original_all.items() if k[2] == chain_id}
-    aligned = _structure_atoms(aligned_path, chain_id, f"measure_aligned:{domain_id}")
+    original_raw = {k: v for k, v in original_all.items() if k[2] == chain_id}
+    aligned_raw = _structure_atoms(aligned_path, chain_id, f"measure_aligned:{domain_id}")
+
+    ambiguous = 0
+
+    def _index(atoms: dict[tuple[Any, ...], tuple[float, float, float]]):
+        nonlocal ambiguous
+        if not serial_free:
+            return dict(atoms)
+        indexed: dict[tuple[Any, ...], tuple[float, float, float]] = {}
+        for key, coordinates in atoms.items():
+            identity = _serial_free_atom_identity(key)
+            if identity in indexed and indexed[identity] != coordinates:
+                ambiguous += 1
+                continue
+            indexed[identity] = coordinates
+        return indexed
+
+    original = _index(original_raw)
+    aligned = _index(aligned_raw)
     shared = sorted(set(original) & set(aligned))
     result: dict[str, Any] = {
         "domain_id": domain_id,
         "chain_id": chain_id,
-        "original_atom_count": len(original),
-        "aligned_atom_count": len(aligned),
+        "original_atom_count": len(original_raw),
+        "aligned_atom_count": len(aligned_raw),
         "shared_atom_keys": len(shared),
         "original_only_keys": len(set(original) - set(aligned)),
         "aligned_only_keys": len(set(aligned) - set(original)),
         "rms_residual_angstrom": None,
         "max_residual_angstrom": None,
-        "residual_status": "key_mismatch",
+        "residual_status": "ambiguous_identity" if ambiguous else "key_mismatch",
         "note": (
             "diagnostic only; authoritative transform verification is performed "
             "by tunnelome_core.ensemble.import_ensemble with manifest tolerances"
         ),
     }
-    if shared and result["original_only_keys"] == 0 and result["aligned_only_keys"] == 0:
+    if serial_free:
+        result["atom_identity_basis"] = (
+            "serial-independent (model, chain, atom name, altloc, resname, "
+            "resseq, insertion code) with exact coordinate comparison"
+        )
+        result["serial_preserving_matches"] = sum(
+            1 for key in original_raw if key in aligned_raw
+        )
+    if (
+        not ambiguous
+        and shared
+        and result["original_only_keys"] == 0
+        and result["aligned_only_keys"] == 0
+    ):
         total = 0.0
         maximum = 0.0
         for key in shared:
@@ -464,6 +500,7 @@ def _preflight_tunnel(
                         mole_structure_chain_id,
                         f"{domain_id}:{mole_structure_chain_id}",
                         None,
+                        serial_free=True,
                     )
                 except (OSError, ValueError) as exc:
                     message = str(exc)

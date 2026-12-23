@@ -766,6 +766,78 @@ def _verify_transform_association(
     return result
 
 
+def _verify_transform_association_serial_free(
+    transform: Any,
+    original: dict[tuple[Any, ...], tuple[float, float, float]],
+    aligned: dict[tuple[Any, ...], tuple[float, float, float]],
+    rms_tolerance: float,
+    max_tolerance: float,
+    context: str = "cross-chain transform coverage",
+) -> dict[str, Any]:
+    """Verify ``R*p+t`` between atom sets matched by serial-free identity.
+
+    ATOM serial numbers are serialization artefacts: an OverProt aligned PDB may
+    renumber a non-domain chain (e.g. genuine 7KVH chain B: original serials
+    3659+ vs aligned serials 3755+) while preserving every atom identity and
+    coordinate. Cross-chain transform coverage therefore matches atoms by
+    ``(model, chain, atom name, altloc, resname, resseq, insertion code)`` with
+    exact identity-set equality, no ambiguous identities and exact coordinate
+    comparison. Domain-chain verification keeps the serial-inclusive contract.
+    """
+    def _index(atoms: dict[tuple[Any, ...], tuple[float, float, float]], label: str):
+        out: dict[tuple[Any, ...], tuple[float, float, float]] = {}
+        for key, coordinates in atoms.items():
+            identity = _serial_free_atom_identity(key)
+            if identity in out and out[identity] != coordinates:
+                raise ValueError(
+                    f"{context}: ambiguous {label} atom identity {identity} "
+                    "with differing coordinates"
+                )
+            out[identity] = coordinates
+        return out
+
+    original_map = _index(original, "original")
+    aligned_map = _index(aligned, "aligned")
+    if original_map.keys() != aligned_map.keys():
+        missing = len(original_map.keys() - aligned_map.keys())
+        extra = len(aligned_map.keys() - original_map.keys())
+        raise ValueError(
+            f"{context}: original/aligned serial-free ATOM identities differ "
+            f"({missing} original-only, {extra} aligned-only; "
+            f"{len(original_map)} original vs {len(aligned_map)} aligned records)"
+        )
+    residuals: list[float] = []
+    for identity in sorted(original_map):
+        expected = transform.apply_xyz(*original_map[identity])
+        actual = aligned_map[identity]
+        residuals.append(
+            math.sqrt(sum((a - b) ** 2 for a, b in zip(expected, actual)))
+        )
+    rms = math.sqrt(sum(value * value for value in residuals) / len(residuals))
+    maximum = max(residuals)
+    result = {
+        "matched_atom_count": len(residuals),
+        "rms_residual_angstrom": rms,
+        "max_residual_angstrom": maximum,
+        "rms_tolerance_angstrom": rms_tolerance,
+        "max_tolerance_angstrom": max_tolerance,
+        "atom_identity_basis": (
+            "serial-independent (model, chain, atom name, altloc, resname, "
+            "resseq, insertion code) with exact coordinate comparison"
+        ),
+        "serial_preserving_matches": sum(
+            1 for key in original if key in aligned
+        ),
+    }
+    if rms > rms_tolerance or maximum > max_tolerance:
+        raise ValueError(
+            "incorrect structure-transform association: "
+            f"RMS {rms:.9f} Å (limit {rms_tolerance}), max {maximum:.9f} Å "
+            f"(limit {max_tolerance})"
+        )
+    return result
+
+
 def _analysis_options(manifest: dict[str, Any]) -> dict[str, Any]:
     analysis = manifest.get("analysis")
     if not isinstance(analysis, dict):
@@ -983,12 +1055,13 @@ def _import_member(
                 f"{mole_structure_chain_id!r}: {exc}"
             ) from exc
         try:
-            cross_chain_transform_association = _verify_transform_association(
+            cross_chain_transform_association = _verify_transform_association_serial_free(
                 transform,
                 mole_original_atoms,
                 aligned_subset_atoms,
                 options["atom_rms_tolerance"],
                 options["atom_max_tolerance"],
+                context=f"{context}.mole_structure_chain_id={mole_structure_chain_id}",
             )
         except ValueError as exc:
             raise ValueError(

@@ -813,6 +813,41 @@ class CrossChainTransformCoverageTests(unittest.TestCase):
             self.assertEqual(evidence["chain_role"], "declared_mole_structure_chain")
             self.assertLess(evidence["max_residual_angstrom"], 0.0015)
 
+    def test_serial_renumbered_aligned_declared_chain_is_accepted(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self._fixture(Path(directory))
+            aligned = root / "pdb_overprot_aligned" / "9SY1_overprot.pdb"
+            lines = aligned.read_text(encoding="utf-8").splitlines()
+            for index, line in enumerate(lines):
+                if line.startswith("ATOM  ") and line[21] == "B":
+                    serial = int(line[6:11]) + 500
+                    lines[index] = line[:6] + f"{serial:5d}" + line[11:]
+            aligned.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            result = self._prepare(root)
+            record = next(
+                item
+                for item in result["report"]["members"]
+                if item["member_id"] == "9sy1_A_01_tunnel_2"
+            )
+            self.assertEqual(record["status"], "compatible")
+            coverage = record["cross_chain_transform_coverage"]
+            self.assertEqual(coverage["residual_status"], "measured")
+            self.assertEqual(coverage["shared_atom_keys"], 6)
+            self.assertEqual(coverage["serial_preserving_matches"], 0)
+            self.assertEqual(coverage["rms_residual_angstrom"], 0.0)
+            self.assertIn("serial-independent", coverage["atom_identity_basis"])
+            paths = write_preparation_result(result, directory)
+            imported = import_ensemble(paths["manifest"]["path"])
+            member = next(
+                item
+                for item in imported.ensemble["members"]
+                if item["member_id"] == "9sy1_A_01_tunnel_2"
+            )
+            evidence = member["cross_chain_transform_association"]
+            self.assertEqual(evidence["matched_atom_count"], 6)
+            self.assertEqual(evidence["serial_preserving_matches"], 0)
+            self.assertIn("serial-independent", evidence["atom_identity_basis"])
+
     def test_missing_aligned_declared_chain_blocks_adapter(self):
         with tempfile.TemporaryDirectory() as directory:
             root = self._fixture(Path(directory))
