@@ -171,6 +171,37 @@ class DesktopLauncher12CPREPFTests(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
 
+    def test_shutdown_token_is_redacted_from_http_logs(self) -> None:
+        """Shutdown authentication tokens must never appear in HTTP request logs."""
+        secret = "super-secret-shutdown-token-F08"
+        wrong = "wrong-token-attempt-F08"
+        captured: list[str] = []
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), _MockWorkbenchHandler)
+        port = srv.server_address[1]
+        stopped = threading.Event()
+        desktop_launcher._attach_shutdown_route(srv, secret, lambda: (stopped.set(), srv.shutdown()))
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            with mock.patch.object(desktop_launcher, "_log", side_effect=captured.append):
+                bad_req = urllib.request.Request(f"http://127.0.0.1:{port}/__desktop_shutdown?token={wrong}", method="POST")
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(bad_req, timeout=5)
+                self.assertEqual(ctx.exception.code, 403)
+                ctx.exception.close()
+
+                ok_req = urllib.request.Request(f"http://127.0.0.1:{port}/__desktop_shutdown?token={secret}", method="POST")
+                with urllib.request.urlopen(ok_req, timeout=5) as resp:
+                    self.assertEqual(resp.status, 200)
+                self.assertTrue(stopped.wait(timeout=5))
+        finally:
+            srv.server_close()
+
+        joined = "\n".join(captured)
+        self.assertNotIn(secret, joined, "Valid shutdown token leaked into HTTP logs!")
+        self.assertNotIn(wrong, joined, "Invalid shutdown token leaked into HTTP logs!")
+        self.assertIn("token=[REDACTED]", joined, "Expected redacted token marker in HTTP logs")
+
 
 if __name__ == "__main__":
     unittest.main()

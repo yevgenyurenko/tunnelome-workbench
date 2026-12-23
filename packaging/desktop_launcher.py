@@ -294,8 +294,11 @@ def _attach_shutdown_route(server: Any, stop_token: str, request_stop: callable)
             self.end_headers()
 
         def log_message(self, message: str, *args: Any) -> None:
-            # Avoid printing to None stderr under pythonw.exe.
-            _log(f"[http] {self.address_string()} - {message % args}")
+            # Avoid printing to None stderr under pythonw.exe and redact shutdown tokens.
+            import re
+            rendered = message % args
+            rendered = re.sub(r"([?&]token=)[^&\s\"']+", r"\1[REDACTED]", rendered, flags=re.IGNORECASE)
+            _log(f"[http] {self.address_string()} - {rendered}")
 
     server.RequestHandlerClass = DesktopWorkbenchHandler
 
