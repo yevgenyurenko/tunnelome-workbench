@@ -657,7 +657,6 @@ class GenuineCypAdapterTests(unittest.TestCase):
 
 GPCR_REPRESENTATIVE_DOMAINS = (
     "2vt4A00",
-    "2y03A00",
     "3zpqA00",
     "4gpoA00",
     "5a8eA00",
@@ -689,8 +688,8 @@ class GenuineGpcrAdapterTests(unittest.TestCase):
                 cross_member_max_rmsd=2.5,
                 cross_member_min_matched=250,
                 cross_member_note=(
-                    "Measured no-fit matched-CA RMSD across the six selected ADRB2 "
-                    "domains in the shared OverProt/MapSci frame: 0.36-2.44 A "
+                    "Measured no-fit matched-CA RMSD across the five selected ADRB2 "
+                    "domains in the shared OverProt/MapSci frame: 0.88-2.44 A "
                     "(min matched CA 266); dataset-specific QC values."
                 ),
                 include_domains=list(GPCR_REPRESENTATIVE_DOMAINS),
@@ -704,15 +703,19 @@ class GenuineGpcrAdapterTests(unittest.TestCase):
                 489,
             )
             self.assertGreater(report["inventory"]["incompatible_member_count"], 0)
+            self.assertIn(
+                "mole_structure_multiple_chains_unsupported",
+                report["inventory"]["blocker_counts"],
+            )
             self.assertEqual(report["classifications"]["class_directories"], ["NO", "s"])
-            self.assertEqual(len(result["manifest"]["members"]), 61)
+            self.assertEqual(len(result["manifest"]["members"]), 47)
             self.assertTrue(report["tolerances"]["non_default"])
             paths = write_preparation_result(result, directory)
             imported = import_ensemble(paths["manifest"]["path"])
-        self.assertEqual(imported.qc_report["accepted_member_count"], 61)
+        self.assertEqual(imported.qc_report["accepted_member_count"], 47)
         self.assertEqual(imported.qc_report["rejected_input_count"], 0)
         summary = imported.qc_report["association_summary"]
-        self.assertEqual(summary["curated_attested_count"], 61)
+        self.assertEqual(summary["curated_attested_count"], 47)
         self.assertEqual(summary["independently_verified_count"], 0)
         members = {
             member["member_id"]: member for member in imported.ensemble["members"]

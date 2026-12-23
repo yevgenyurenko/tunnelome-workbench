@@ -112,7 +112,11 @@ backward compatible. Existing manifests are validated exactly as before.
 - Genuine P07700 run heterogeneity (reported, not hidden): 29 clean domains,
   13 domains with gross transform mismatches, and 7 unmeasurable domains (6
   missing `*_rot.cif`; `2ycwA00` has a malformed `--5.424` value in its
-  rotated CIF - the parser fails closed and never repairs data).
+  rotated CIF - the parser fails closed and never repairs data). In addition,
+  40 of the 489 tunnel structure subsets span two chains (A,B / B,D / A,E)
+  across 12 domains; the single explicit `mole_structure_chain_id` schema
+  blocks these explicitly (`mole_structure_multiple_chains_unsupported`)
+  pending the collaborator multi-chain policy decision.
 
 ## Association status separation
 

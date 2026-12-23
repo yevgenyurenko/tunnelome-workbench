@@ -81,14 +81,28 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+_SOURCE_HASH_CACHE: dict[tuple[str, int, int], dict[str, Any]] = {}
+
+
 def _source(path: Path) -> dict[str, Any]:
-    """Build a manifest source object pinning ``path`` by SHA256."""
+    """Build a manifest source object pinning ``path`` by SHA256.
+
+    Hashes are memoised by (resolved path, mtime_ns, size) so shared dataset
+    files (e.g. one aligned structure referenced by many tunnels) are not
+    re-hashed for every member; any file change invalidates the entry.
+    """
     resolved = path.resolve()
-    return {
-        "path": str(resolved),
-        "origin_path": str(resolved),
-        "sha256": _sha256(resolved),
-    }
+    stat = resolved.stat()
+    key = (str(resolved), stat.st_mtime_ns, stat.st_size)
+    cached = _SOURCE_HASH_CACHE.get(key)
+    if cached is None:
+        cached = {
+            "path": str(resolved),
+            "origin_path": str(resolved),
+            "sha256": _sha256(resolved),
+        }
+        _SOURCE_HASH_CACHE[key] = cached
+    return dict(cached)
 
 
 def _read_json(path: Path) -> dict[str, Any]:
