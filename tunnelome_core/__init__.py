@@ -20,6 +20,11 @@ from .comparative import (
     radius_statistics,
     write_comparative_outputs,
 )
+from .dataset_bundle import (
+    DatasetBundleError,
+    create_bundle,
+    verify_bundle,
+)
 from .ensemble import (
     EnsembleImportError,
     EnsembleImportResult,
@@ -32,7 +37,12 @@ from .import_prepare import (
     prepare_dataset,
     write_preparation_result,
 )
-from .mmcif import MMcifStructureError, read_mmcif_atoms, read_mmcif_entry_id
+from .mmcif import (
+    MMcifStructureError,
+    read_mmcif_atoms,
+    read_mmcif_atoms_text,
+    read_mmcif_entry_id,
+)
 from .models import (
     DEFAULT_RAW_FRAME_NAME,
     FRAME_KIND_REFERENCE,
@@ -65,6 +75,7 @@ __all__ = [
     "DEFAULT_RAW_FRAME_NAME",
     "DEFAULT_SOURCE_FRAME_NAME",
     "DEFAULT_TARGET_FRAME_NAME",
+    "DatasetBundleError",
     "FRAME_KIND_REFERENCE",
     "FRAME_KIND_STRUCTURE",
     "FrameIdentity",
@@ -88,6 +99,7 @@ __all__ = [
     "centerline_length",
     "compare_profiles",
     "comparative_csv_documents",
+    "create_bundle",
     "geometric_arc_lengths",
     "import_ensemble",
     "parse_mole_profile",
@@ -96,10 +108,12 @@ __all__ = [
     "profiles_equivalent",
     "radius_statistics",
     "read_mmcif_atoms",
+    "read_mmcif_atoms_text",
     "read_mmcif_entry_id",
     "read_mole_profile",
     "read_overprot_rotation_json",
     "transformation_invariants",
+    "verify_bundle",
     "write_comparative_outputs",
     "write_ensemble_outputs",
     "write_preparation_result",
