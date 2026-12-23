@@ -180,6 +180,17 @@ class BrowserAudit:
         self.check(maximum_error <= 0.00050001, f"{dataset_id}: all actual Mol* centerline coordinates", {"maximum_absolute_error_angstrom": maximum_error, "tolerance_angstrom": 0.00050001, "note": "Standard PDB visualization transport only; exported values remain full precision."})
         self.check(not self.console_errors, f"{dataset_id}: no browser or WebGL errors", self.console_errors)
 
+    def wait_rows(self, expected_ids, timeout: int = 30000) -> None:
+        """Wait until the metrics table rows exactly match ``expected_ids`` (state-based)."""
+        self.page.wait_for_function(
+            """expected => {
+                const rows = [...document.querySelectorAll('[data-tunnel-row]')].map(r => r.dataset.tunnelRow);
+                return rows.length === expected.length && expected.every(id => rows.includes(id));
+            }""",
+            arg=list(expected_ids),
+            timeout=timeout,
+        )
+
     def wait_selected(self, tunnel_id: str, source: str | None = None) -> None:
         self.page.wait_for_function("""({id,source}) => tunnelomeApp.state.selectedId===id && (!source || tunnelomeApp.state.selectionSource.startsWith(source))""", arg={"id": tunnel_id, "source": source})
         self.page.wait_for_function("""id => { const r=tunnelomeApp.state.viewer.records.find(r=>r.tunnelId===id&&r.kind==='centerline');
@@ -313,8 +324,6 @@ class BrowserAudit:
         labels = self.page.evaluate("() => document.getElementById('similarity-plot').data[0].x")
         self.check(len(labels) == len(set(labels)), f"{dataset_id}: collision-free heatmap labels", labels[:3])
         target = first["domain_id"].lower()
-        self.page.fill("#search-input", target)
-        visible_ids = self.page.locator("[data-tunnel-row]").evaluate_all("rows=>rows.map(r=>r.dataset.tunnelRow)")
         expected_matches = [
             member["tunnel_id"] for member in members
             if target in " ".join([
@@ -322,15 +331,21 @@ class BrowserAudit:
                 member["tunnel_id"], member["association_status"], member["qc"]["status"],
             ]).lower()
         ]
+        self.page.fill("#search-input", target)
+        self.wait_rows(expected_matches)
+        visible_ids = self.page.locator("[data-tunnel-row]").evaluate_all("rows=>rows.map(r=>r.dataset.tunnelRow)")
         self.check(set(visible_ids) == set(expected_matches), f"{dataset_id}: search filters explorer and table", {"visible": len(visible_ids), "expected": len(expected_matches)})
         self.page.fill("#search-input", "")
-        self.page.select_option("#filter-association", "curated_attested")
-        visible = self.page.locator("[data-tunnel-row]").evaluate_all("rows=>rows.map(r=>r.dataset.tunnelRow)")
+        self.wait_rows([member["tunnel_id"] for member in members])
         expected_attested = [member["tunnel_id"] for member in members if member["association_status"] == "curated_attested"]
+        self.page.select_option("#filter-association", "curated_attested")
+        self.wait_rows(expected_attested)
+        visible = self.page.locator("[data-tunnel-row]").evaluate_all("rows=>rows.map(r=>r.dataset.tunnelRow)")
         self.check(visible == expected_attested, f"{dataset_id}: association filter", {"visible": len(visible), "expected": len(expected_attested)})
         if not visible:
             self.check("No tunnels match" in self.page.locator("#tunnel-list").inner_text(), f"{dataset_id}: empty filter message")
         self.page.select_option("#filter-association", "all")
+        self.wait_rows([member["tunnel_id"] for member in members])
         self.page.click("#open-qc")
         qc_text = self.page.locator("#dialog-content").inner_text()
         self.check(
