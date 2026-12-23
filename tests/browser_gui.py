@@ -15,6 +15,12 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
+# Standard PDB visualization transport rounds coordinates to 0.001 Å (max 0.0005 Å);
+# Mol* stores atom positions as Float32, adding up to ~1e-5 Å at typical protein
+# coordinate magnitudes (e.g. 60 Å -> float32 ulp ~7.6e-6 Å). The audit tolerance is
+# therefore 0.00051 Å; full-precision exported values stay in plots/tables/provenance.
+PDB_TRANSPORT_TOLERANCE = 0.00051
+
 from playwright.sync_api import sync_playwright  # noqa: E402
 from tests.gui_verification import verify_comparative_payload  # noqa: E402
 from tunnelome_core.mmcif import read_mmcif_atoms_text  # noqa: E402
@@ -131,7 +137,7 @@ class BrowserAudit:
             for actual_point, expected_point in zip(actual["center"], expected):
                 maximum_error = max(maximum_error, *(abs(a - e) for a, e in zip(actual_point, expected_point)))
             bottleneck = expected[member["bottleneck"]["point_index"]]
-            self.check(len(actual["marker"]) == 1 and all(abs(a - e) <= 0.00050001 for a, e in zip(actual["marker"][0], bottleneck)), f'{dataset_id}: bottleneck marker coordinates {member["tunnel_id"]}')
+            self.check(len(actual["marker"]) == 1 and all(abs(a - e) <= PDB_TRANSPORT_TOLERANCE for a, e in zip(actual["marker"][0], bottleneck)), f'{dataset_id}: bottleneck marker coordinates {member["tunnel_id"]}')
             structure_id = payload["structure_associations"][member["tunnel_id"]]
             if structure_id not in structure_data:
                 fetched_structure = self.structure_from_api(dataset_id, structure_id)
@@ -177,7 +183,7 @@ class BrowserAudit:
                 actual_keys = sorted(tuple(round(value, 3) for value in point) for point in actual["protein"])
                 mismatch = next(({"index": index, "source": source, "molstar": scene} for index, (source, scene) in enumerate(zip(expected_keys, actual_keys)) if source != scene), None)
                 self.check(expected_keys == actual_keys, f'{dataset_id}: all aligned protein coordinates {member["tunnel_id"]}', {"structure_id": structure_id, "format": "pdb", "source_atom_count": len(expected_keys), "molstar_atom_count": len(actual_keys), "first_mismatch": mismatch, "comparison": "order-independent coordinate multisets at source PDB precision"})
-        self.check(maximum_error <= 0.00050001, f"{dataset_id}: all actual Mol* centerline coordinates", {"maximum_absolute_error_angstrom": maximum_error, "tolerance_angstrom": 0.00050001, "note": "Standard PDB visualization transport only; exported values remain full precision."})
+        self.check(maximum_error <= PDB_TRANSPORT_TOLERANCE, f"{dataset_id}: all actual Mol* centerline coordinates", {"maximum_absolute_error_angstrom": maximum_error, "tolerance_angstrom": PDB_TRANSPORT_TOLERANCE, "note": "Standard PDB visualization transport (0.001 A rounding, <= 0.0005 A) plus Mol* Float32 storage (<= 1e-5 A); exported values remain full precision."})
         self.check(not self.console_errors, f"{dataset_id}: no browser or WebGL errors", self.console_errors)
 
     def wait_rows(self, expected_ids, timeout: int = 30000) -> None:
