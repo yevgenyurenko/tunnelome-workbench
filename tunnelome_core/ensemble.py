@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from .analysis import calculate_bottleneck
+from .mmcif import read_mmcif_atoms, read_mmcif_entry_id
 from .models import FrameIdentity, TunnelProfile
 from .mole import read_mole_profile
 from .qc import profile_warnings
@@ -49,6 +50,9 @@ _TUNNEL_ATOM_RE = re.compile(
 # MOLE run output, not geometric thresholds for source identity.
 _RUN_EVIDENCE_COORD_TOLERANCE = 0.001
 _RUN_EVIDENCE_RADIUS_TOLERANCE = 0.0055
+# Structure sources (original / OverProt-aligned) may be PDB or mmCIF; the
+# format is selected by suffix and never guessed from content.
+MMCIF_STRUCTURE_SUFFIXES = (".cif", ".mmcif")
 
 
 class EnsembleImportError(ValueError):
@@ -238,7 +242,7 @@ def _reference_evidence(run: dict[str, Any], domain_id: str) -> dict[str, Any]:
 
 
 def _pdb_atoms(
-    path: Path, chain_id: str, context: str
+    path: Path, chain_id: str | None, context: str
 ) -> dict[tuple[Any, ...], tuple[float, float, float]]:
     atoms: dict[tuple[Any, ...], tuple[float, float, float]] = {}
     model = 0
@@ -249,7 +253,9 @@ def _pdb_atoms(
                     model = int(line[10:14])
                 except ValueError as exc:
                     raise ValueError(f"{context}:{line_number}: invalid MODEL record") from exc
-            if not line.startswith("ATOM  ") or line[21].strip() != chain_id:
+            if not line.startswith("ATOM  "):
+                continue
+            if chain_id is not None and line[21].strip() != chain_id:
                 continue
             try:
                 key = (
@@ -268,43 +274,143 @@ def _pdb_atoms(
                 raise ValueError(f"{context}:{line_number}: duplicate ATOM identity {key}")
             atoms[key] = coordinates
     if not atoms:
-        raise ValueError(f"{context}: no ATOM records for chain {chain_id}")
+        suffix = f" for chain {chain_id}" if chain_id is not None else ""
+        raise ValueError(f"{context}: no ATOM records{suffix}")
     return atoms
+
+
+def _normalize_single_model(
+    atoms: dict[tuple[Any, ...], tuple[float, float, float]],
+) -> dict[tuple[Any, ...], tuple[float, float, float]]:
+    """Give single-model PDB and mmCIF structures one canonical model index.
+
+    PDB files without ``MODEL`` records parse as model 0 while mmCIF
+    ``pdbx_PDB_model_num`` starts at 1; normalising single-model files to model
+    0 keeps original/aligned atom keys comparable across formats without
+    touching multi-model structures (which must match explicitly).
+    """
+    if not atoms:
+        return atoms
+    models = {key[0] for key in atoms}
+    if len(models) == 1 and 0 not in models:
+        return {(0, *key[1:]): value for key, value in atoms.items()}
+    return atoms
+
+
+def _structure_atoms(
+    path: Path, chain_id: str | None, context: str
+) -> dict[tuple[Any, ...], tuple[float, float, float]]:
+    """Read structure ATOM records from a PDB or mmCIF file (by suffix)."""
+    if path.suffix.lower() in MMCIF_STRUCTURE_SUFFIXES:
+        atoms = read_mmcif_atoms(path, chain_id=chain_id, context=context)
+    else:
+        atoms = _pdb_atoms(path, chain_id, context)
+    return _normalize_single_model(atoms)
 
 
 def _verify_structure_identity(
     source: _VerifiedSource, pdb_id: str, chain_id: str, required_text: str | None
 ) -> dict[str, Any]:
     text = source.path.read_text(encoding="utf-8")
-    header = next((line for line in text.splitlines() if line.startswith("HEADER")), "")
-    if not header or header.strip()[-4:].upper() != pdb_id.upper():
-        raise ValueError(
-            f"structure identity mismatch: HEADER does not end with PDB ID {pdb_id.upper()}"
-        )
+    is_mmcif = source.path.suffix.lower() in MMCIF_STRUCTURE_SUFFIXES
+    if is_mmcif:
+        entry_id = read_mmcif_entry_id(source.path, "structure")
+        if entry_id.upper() != pdb_id.upper():
+            raise ValueError(
+                "structure identity mismatch: mmCIF entry id "
+                f"{entry_id!r} does not match PDB ID {pdb_id.upper()}"
+            )
+        header = f"data_{entry_id}"
+    else:
+        header = next((line for line in text.splitlines() if line.startswith("HEADER")), "")
+        if not header or header.strip()[-4:].upper() != pdb_id.upper():
+            raise ValueError(
+                f"structure identity mismatch: HEADER does not end with PDB ID {pdb_id.upper()}"
+            )
     if required_text is not None and required_text not in text:
         raise ValueError(
-            f"structure identity mismatch: required PDB text {required_text!r} is absent"
+            f"structure identity mismatch: required structure text {required_text!r} is absent"
         )
-    atoms = _pdb_atoms(source.path, chain_id, "structure")
-    return {"header": header.strip(), "chain_atom_count": len(atoms)}
+    atoms = _structure_atoms(source.path, chain_id, "structure")
+    return {
+        "header": header.strip(),
+        "chain_atom_count": len(atoms),
+        "structure_format": "mmcif" if is_mmcif else "pdb",
+    }
+
+
+def _serial_free_atom_identity(key: tuple[Any, ...]) -> tuple[Any, ...]:
+    """Atom identity without the PDB ATOM serial number.
+
+    ATOM serials are serialisation artefacts that MOLE re-assigns for some
+    chains (observed for 7kvh chain B); molecular identity is (model, chain,
+    atom name, altloc, resname, resseq, insertion code).
+    """
+    model, _serial, chain, atom_name, altloc, resname, resseq, icode = key
+    return (model, chain, atom_name, altloc, resname, resseq, icode)
 
 
 def _verify_mole_structure(
     original: dict[tuple[Any, ...], tuple[float, float, float]],
     mole: dict[tuple[Any, ...], tuple[float, float, float]],
+    *,
+    chain_id: str,
 ) -> dict[str, Any]:
-    missing = [key for key in mole if key not in original]
-    mismatched = [key for key in mole if key in original and mole[key] != original[key]]
+    """Verify the MOLE structure subset against original atoms of ``chain_id``.
+
+    Every subset atom must belong to the explicitly declared chain and match a
+    deposited atom with identical serial-independent identity and exactly equal
+    coordinates. Serial numbers are reported for transparency but are not part
+    of atom identity.
+    """
+    observed_chains = sorted({key[2] for key in mole})
+    if observed_chains != [chain_id]:
+        raise ValueError(
+            "MOLE/source structure mismatch: mole_structure chains "
+            f"{observed_chains} do not equal the declared mole_structure_chain_id "
+            f"{chain_id!r}"
+        )
+    original_by_identity: dict[tuple[Any, ...], tuple[float, float, float]] = {}
+    for key, coordinates in original.items():
+        identity = _serial_free_atom_identity(key)
+        if identity in original_by_identity and original_by_identity[identity] != coordinates:
+            raise ValueError(
+                f"ambiguous original atom identity {identity} with differing coordinates"
+            )
+        original_by_identity[identity] = coordinates
+    mole_identities: set[tuple[Any, ...]] = set()
+    missing = 0
+    mismatched = 0
+    for key, coordinates in mole.items():
+        identity = _serial_free_atom_identity(key)
+        if identity in mole_identities:
+            raise ValueError(
+                f"duplicate MOLE structure atom identity {identity} in the subset payload"
+            )
+        mole_identities.add(identity)
+        if identity not in original_by_identity:
+            missing += 1
+        elif original_by_identity[identity] != coordinates:
+            mismatched += 1
     if missing or mismatched:
         raise ValueError(
             "MOLE/source structure mismatch: "
-            f"{len(missing)} atom identities absent and {len(mismatched)} coordinate mismatches"
+            f"{missing} atom identities absent and {mismatched} coordinate mismatches"
         )
+    serial_preserving = sum(1 for key in mole if key in original)
     return {
         "matched_atom_count": len(mole),
         "missing_atom_count": 0,
         "coordinate_mismatch_count": 0,
         "exact_source_subset": True,
+        "mole_structure_chain_id": chain_id,
+        "observed_mole_structure_chains": observed_chains,
+        "atom_identity_basis": (
+            "serial-independent (model, chain, atom name, altloc, resname, resseq, "
+            "insertion code) with exact coordinate equality"
+        ),
+        "serial_preserving_matches": serial_preserving,
+        "serial_reserialised_atom_count": len(mole) - serial_preserving,
     }
 
 
@@ -468,6 +574,50 @@ def _attested_association(reason: str) -> dict[str, Any]:
         ),
         "unverifiable_reason": reason,
     }
+
+
+def _verify_classification_labels(
+    member: dict[str, Any], base: Path, context: str
+) -> list[dict[str, Any]]:
+    """Verify optional SHA256-pinned external classification labels.
+
+    Labels come from external curated classification output (e.g. channel-sorter
+    class directories). They are attested external annotations, carried with
+    their pinned source evidence, and are explicitly not independently verified
+    or interpreted as biological tunnel equivalence by the Workbench.
+    """
+    raw_labels = member.get("classification_labels")
+    if raw_labels is None:
+        return []
+    if not isinstance(raw_labels, list):
+        raise ValueError(f"{context}.classification_labels must be an array when present")
+    verified: list[dict[str, Any]] = []
+    for position, entry in enumerate(raw_labels):
+        label_context = f"{context}.classification_labels[{position}]"
+        if not isinstance(entry, dict):
+            raise ValueError(f"{label_context} must be an object")
+        record: dict[str, Any] = {
+            "label": _required_string(entry, "label", label_context),
+            "scheme": _required_string(entry, "scheme", label_context),
+            "verification": (
+                "attested external classification label from a SHA256-pinned "
+                "source; not independently computed or biologically verified by "
+                "the Workbench"
+            ),
+            "source": _verify_source(
+                entry.get("source"), base, f"{label_context}.source"
+            ).provenance,
+        }
+        for optional_key in ("meaning", "source_kind"):
+            value = entry.get(optional_key)
+            if value is not None:
+                if not isinstance(value, str) or not value.strip():
+                    raise ValueError(
+                        f"{label_context}.{optional_key} must be a non-empty string or null"
+                    )
+                record[optional_key] = value
+        verified.append(record)
+    return verified
 
 
 def _association_policy(manifest: dict[str, Any]) -> str:
@@ -709,6 +859,14 @@ def _import_member(
         key: _required_string(member, key, context)
         for key in ("member_id", "pdb_id", "chain_id", "domain_id", "tunnel_id")
     }
+    mole_structure_chain_id = member.get("mole_structure_chain_id")
+    if mole_structure_chain_id is None:
+        mole_structure_chain_id = identity["chain_id"]
+    elif not isinstance(mole_structure_chain_id, str) or not mole_structure_chain_id.strip():
+        raise ValueError(
+            f"{context}.mole_structure_chain_id must be a non-empty string when present"
+        )
+    identity["mole_structure_chain_id"] = mole_structure_chain_id
     identity["pdb_id"] = identity["pdb_id"].lower()
     identity["independent_unit_id"] = f"pdb:{identity['pdb_id']}"
     member_id = identity["member_id"]
@@ -745,17 +903,41 @@ def _import_member(
         sources["structure"], identity["pdb_id"], identity["chain_id"],
         required_structure_text,
     )
-    original_atoms = _pdb_atoms(
-        sources["structure"].path, identity["chain_id"], f"{context}.structure"
+    all_original_atoms = _structure_atoms(
+        sources["structure"].path, None, f"{context}.structure"
     )
-    aligned_atoms = _pdb_atoms(
+    original_atoms = {
+        key: value
+        for key, value in all_original_atoms.items()
+        if key[2] == identity["chain_id"]
+    }
+    if not original_atoms:
+        raise ValueError(
+            f"{context}.structure: no ATOM records for chain {identity['chain_id']}"
+        )
+    aligned_atoms = _structure_atoms(
         sources["aligned_structure"].path, identity["chain_id"], f"{context}.aligned_structure"
     )
     reference_ca = _ca_residue_map(aligned_atoms, f"{context}.aligned_structure")
     mole_atoms = _pdb_atoms(
-        sources["mole_structure"].path, identity["chain_id"], f"{context}.mole_structure"
+        sources["mole_structure"].path, None, f"{context}.mole_structure"
     )
-    mole_association = _verify_mole_structure(original_atoms, mole_atoms)
+    if mole_structure_chain_id == identity["chain_id"]:
+        mole_original_atoms = original_atoms
+    else:
+        mole_original_atoms = {
+            key: value
+            for key, value in all_original_atoms.items()
+            if key[2] == mole_structure_chain_id
+        }
+        if not mole_original_atoms:
+            raise ValueError(
+                f"{context}.mole_structure_chain_id: chain {mole_structure_chain_id!r} "
+                "has no ATOM records in the declared structure"
+            )
+    mole_association = _verify_mole_structure(
+        mole_original_atoms, mole_atoms, chain_id=mole_structure_chain_id
+    )
     expected_transform_name = f"{domain_id}-rotation.json"
     if sources["transform"].path.name != expected_transform_name:
         raise ValueError(
@@ -855,6 +1037,7 @@ def _import_member(
         "properties": transform.properties(),
         "invariants": invariants,
     }
+    classification_labels = _verify_classification_labels(member, base, context)
     common = {
         **identity,
         "sources": source_report,
@@ -872,6 +1055,8 @@ def _import_member(
         "raw_qc_warnings": profile_warnings(raw),
         "transformed_qc_warnings": profile_warnings(transformed),
     }
+    if classification_labels:
+        common["classification_labels"] = classification_labels
     ensemble_member = {
         **common,
         "raw_profile": _profile_payload(raw),
