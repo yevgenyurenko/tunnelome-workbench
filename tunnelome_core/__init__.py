@@ -27,6 +27,12 @@ from .ensemble import (
     write_ensemble_outputs,
     write_rejection_report,
 )
+from .import_prepare import (
+    ImportPreparationError,
+    prepare_dataset,
+    write_preparation_result,
+)
+from .mmcif import MMcifStructureError, read_mmcif_atoms, read_mmcif_entry_id
 from .models import (
     DEFAULT_RAW_FRAME_NAME,
     FRAME_KIND_REFERENCE,
@@ -65,6 +71,8 @@ __all__ = [
     "EquivalenceResult",
     "EnsembleImportError",
     "EnsembleImportResult",
+    "ImportPreparationError",
+    "MMcifStructureError",
     "MoleProfileError",
     "ProfilePoint",
     "RELEASE_TAG",
@@ -83,13 +91,17 @@ __all__ = [
     "geometric_arc_lengths",
     "import_ensemble",
     "parse_mole_profile",
+    "prepare_dataset",
     "profile_warnings",
     "profiles_equivalent",
     "radius_statistics",
+    "read_mmcif_atoms",
+    "read_mmcif_entry_id",
     "read_mole_profile",
     "read_overprot_rotation_json",
     "transformation_invariants",
     "write_comparative_outputs",
     "write_ensemble_outputs",
+    "write_preparation_result",
     "write_rejection_report",
 ]

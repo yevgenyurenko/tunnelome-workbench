@@ -14,6 +14,7 @@ dependencies = []
 tunnelome-core = "tunnelome_core.cli:main"
 tunnelome-ensemble = "tunnelome_core.ensemble_cli:main"
 tunnelome-comparative = "tunnelome_core.comparative_cli:main"
+tunnelome-import-prepare = "tunnelome_core.import_prepare:main"
 
 [tool.setuptools.packages.find]
 include = ["tunnelome_core*"]

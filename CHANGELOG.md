@@ -2,6 +2,22 @@
 
 All notable changes to Tunnelome Workbench are documented in this file.
 
+## [Unreleased — Task 09B-2A] - 2026-12-23 (isolated branch `task/09b2a-scientific-import`)
+
+Standalone scientific dataset import-preparation adapter and strict importer extensions. No GUI files, scientific comparison algorithms or installer files were modified; no release was published and no merge into `main` was performed.
+
+### Added
+- `tunnelome_core/mmcif.py`: minimal standard-library mmCIF `_atom_site` structure reader with the same author-numbered atom identity key as the PDB reader; fail-closed on malformed rows, duplicate identities, missing atom loops and multiline loop fields.
+- `tunnelome_core/import_prepare.py` + CLI `tunnelome-import-prepare` (`python -m tunnelome_core.import_prepare`): read-only import-preparation adapter for `prepared-cyp` (P450) and `channel-sorter` run layouts. Emits SHA256-pinned schema `1.1` manifests and an explicit compatibility report enumerating every domain/tunnel with blockers (no silent drops), MapSci membership pre-checks, per-domain transform-residual diagnostics and SHA256-pinned channel_sorter class-directory labels.
+- `docs/IMPORT_ADAPTER.md`: adapter usage, manifest extension fields, tolerance policy and genuine-dataset findings.
+- `tests/test_import_prepare.py`: synthetic mmCIF, chain-B MOLE-structure and sorter-layout regression tests plus environment-gated genuine CYP3A4 / GPCR tests.
+
+### Changed
+- `tunnelome_core/ensemble.py`: `structure`/`aligned_structure` sources may be PDB or mmCIF (`.cif`/`.mmcif`) with mmCIF entry-ID identity check; single-model normalisation across formats; new optional manifest member fields `mole_structure_chain_id` (explicit cross-chain MOLE structure subsets, e.g. the 14 previously rejected `7kvh` chain-B tunnels) and `classification_labels` (attested external labels pinned by SHA256). MOLE structure-subset verification is serial-independent but still requires exact atom identity and exact coordinate equality. Defaults, tolerances and existing manifest behaviour are unchanged.
+
+### Unchanged
+- `tunnelome_gui/`, `tunnelome_core/{analysis,transform,qc,mole,models,comparative,cli,comparative_cli,ensemble_cli}.py`, installer files and `v0.1.0-alpha.3` release artifacts; scientific comparison algorithms and QC defaults untouched.
+
 ## [v0.1.0-alpha.3] - 2026-12-22 (Task 08)
 
 Targeted release corrections addressing every finding from Task 07C acceptance testing. All scientific algorithms, comparative schema `1.1`, numerical outputs, provenance, coordinate-frame safeguards and offline operation are unchanged.

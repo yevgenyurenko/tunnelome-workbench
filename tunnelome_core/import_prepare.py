@@ -239,11 +239,17 @@ def measure_transform_residuals(
 
 
 def _class_label_meaning(label: str) -> str | None:
-    if label in _GPCR_CLASS_MEANINGS:
+    """Return a README-attested meaning only for unambiguous class labels.
+
+    ``s`` is deliberately left without a meaning: channel_sorter uses it for
+    the GPCR "start polygon" class and for the cytochrome "solvent" class, so a
+    single label string cannot determine the family semantics.
+    """
+    if label in {"e", "b", "NO"}:
         return _GPCR_CLASS_MEANINGS[label]
-    if label == "s" or label == "w" or label == "w2" or label == "garbage" or label == "None":
-        return None
-    return f"channel_sorter cytochrome tunnel group {label}"
+    if re.fullmatch(r"[1-4][a-f]?", label):
+        return f"channel_sorter cytochrome tunnel group {label}"
+    return None
 
 
 def _read_mapsci_texts(mapsci_dir: Path) -> dict[str, str]:
@@ -902,6 +908,7 @@ def _select_and_assemble(context: dict[str, Any]) -> dict[str, Any]:
     include_pdbs_set = {value.lower() for value in (context["include_pdbs"] or [])}
     include_domains_set = set(context["include_domains"] or [])
     include_tunnels_set = set(context["include_tunnels"] or [])
+    explicit_selection = bool(include_pdbs_set or include_domains_set or include_tunnels_set)
     for label, requested, available in (
         ("--include-pdbs", include_pdbs_set, all_pdb_ids),
         ("--include-domains", include_domains_set, all_domain_ids),
@@ -925,10 +932,12 @@ def _select_and_assemble(context: dict[str, Any]) -> dict[str, Any]:
         if include_tunnels_set and not (tokens & include_tunnels_set):
             continue
         if record["status"] != "compatible":
-            raise ImportPreparationError(
-                "selected member is incompatible under the requested configuration: "
-                f"{record['member_id']}: {'; '.join(record['blockers'])}"
-            )
+            if explicit_selection:
+                raise ImportPreparationError(
+                    "explicitly selected member is incompatible under the requested "
+                    f"configuration: {record['member_id']}: {'; '.join(record['blockers'])}"
+                )
+            continue
         selected_members.append(spec["member"])
         selected_ids.append(record["member_id"])
     if not selected_members:
