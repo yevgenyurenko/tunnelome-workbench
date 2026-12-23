@@ -138,6 +138,39 @@ class DesktopLauncher12CPREPFTests(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
 
+    def test_stop_timeout_preserves_state_and_returns_nonzero(self) -> None:
+        """If authenticated shutdown returns 200 but server stays healthy past deadline,
+        stop_running_instance() must return nonzero, keep instance.json, and never PID-kill.
+        """
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), _MockWorkbenchHandler)
+        port = srv.server_address[1]
+        # Intentionally do NOT shut down the server on the shutdown callback to simulate a hang.
+        desktop_launcher._attach_shutdown_route(srv, "timeout-token", lambda: None)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                state = Path(tmp)
+                inst = state / "instance.json"
+                inst.write_text(json.dumps({
+                    "pid": os.getpid(),
+                    "host": "127.0.0.1",
+                    "port": port,
+                    "url": f"http://127.0.0.1:{port}/",
+                    "stop_token": "timeout-token",
+                }), encoding="utf-8")
+                with mock.patch.dict(os.environ, {"TUNNELOME_STATE_DIR": str(state), "TUNNELOME_NO_DIALOGS": "1"}), \
+                     mock.patch.object(desktop_launcher.subprocess, "run") as mock_run, \
+                     mock.patch.object(desktop_launcher.os, "kill") as mock_kill:
+                    rc = desktop_launcher.stop_running_instance(timeout=0.3)
+                    self.assertEqual(rc, 1)
+                    self.assertTrue(inst.exists(), "instance.json must be preserved on shutdown timeout")
+                    mock_run.assert_not_called()
+                    mock_kill.assert_not_called()
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

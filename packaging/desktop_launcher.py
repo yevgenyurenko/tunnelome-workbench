@@ -229,6 +229,12 @@ def stop_running_instance(timeout: float = 5.0) -> int:
                     deadline = time.monotonic() + timeout
                     while time.monotonic() < deadline and _is_healthy(url, timeout=0.4):
                         time.sleep(0.15)
+                    if _is_healthy(url, timeout=0.4):
+                        _log(
+                            f"Shutdown timeout: server at {url} (PID {pid}) is still healthy "
+                            f"after {timeout:.1f}s; preserving instance state and refusing PID-only kill."
+                        )
+                        return 1
                     instance_file().unlink(missing_ok=True)
                     _log(f"Cleanly stopped running instance (PID {pid}).")
                     return 0
