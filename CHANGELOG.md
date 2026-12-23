@@ -2,6 +2,27 @@
 
 All notable changes to Tunnelome Workbench are documented in this file.
 
+## [Unreleased — Task 09B-3] - 2026-12-23 (isolated branch `task/09b3-integration`)
+
+Integrated collaborator-preview candidate combining the reviewed 09B-1 scalable GUI (`b0ffb23`), the reviewed 09B-2A scientific import adapter (`a43989f`) and the recovered/verified 09B-1P/09B-1P-F HTTP performance corrections (`3a0bc09`, `c986641`) on one isolated branch. Scientific algorithms, source units and default QC thresholds are unchanged; no merge into `main`, no release, no installer rebuild.
+
+### Added
+- `tunnelome_core/dataset_bundle.py` + CLI `tunnelome-dataset-bundle`: secure, relocatable dataset bundles (byte-identical sources under content-addressed relative paths, `bundle.json` file index, fail-closed verification, no leftover absolute paths) so prepared 09B-2A manifests can be opened in the GUI without developer-specific paths (audit P2-2).
+- GUI **Open prepared dataset…** dialog and loopback `POST /api/datasets/open` endpoint (JSON content type + same-origin check); optional `--datasets-dir` startup listing.
+- Mol* rendering of aligned **mmCIF** structures (format validated by `tunnelome_core.mmcif`; parsed with Mol*'s `mmcif` parser) alongside PDB, preserving coordinate frames and tunnel associations.
+- GUI exposure of attested external **classification labels** (explorer chips, metrics Labels column, selection panel, provenance/QC dialogs, label filter), declared **MOLE subset chain**, association status, QC, structure formats, bundle metadata, tolerance basis/selection digest.
+- `docs/DATASET_BUNDLES.md`; tests `tests/test_dataset_bundle.py`.
+- Tests for cross-chain transform coverage (positive and missing/inconsistent negative cases), explicit non-default tolerance basis, selection envelope/digest and dataset-vs-selection inventory scopes.
+
+### Changed
+- `tunnelome_core/ensemble.py`: strict importer verifies the declared `mole_structure_chain_id` chain against the domain rigid transform (`cross_chain_transform_association`) and rejects missing or inconsistent aligned-chain evidence (audit P2-1).
+- `tunnelome_core/import_prepare.py`: cross-chain coverage blockers/diagnostics; non-default atom tolerances require an explicit `--tolerance-basis` and record `basis_scope`, `selection_digest` and `measured_selection_envelope` (P2-3); report separates dataset-wide `inventory` from `selection`/`selection_inventory` (P2-4); `docs/IMPORT_ADAPTER.md` stale `2y03A00` example corrected (P2-5).
+- `tunnelome_core/mmcif.py`: added text-based `read_mmcif_atoms_text` (used by the GUI for the already hash-verified structure payload).
+- `tunnelome_gui/{data.py,server.py,static/*}`: prepared-bundle loading/verification, format-aware structures, annotations, label UI and dialogs.
+
+### Unchanged
+- `tunnelome_core/{analysis,transform,qc,mole,models,comparative,cli,comparative_cli,ensemble_cli}.py` scientific algorithms, source-unit semantics, deterministic schema 1.1 exports and default QC thresholds (0.001/0.0015 Å, 2.0 Å / 400 residues).
+
 ## [Unreleased — Task 09B-2A] - 2026-12-23 (isolated branch `task/09b2a-scientific-import`)
 
 Standalone scientific dataset import-preparation adapter and strict importer extensions. No GUI files, scientific comparison algorithms or installer files were modified; no release was published and no merge into `main` was performed.

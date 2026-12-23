@@ -16,8 +16,9 @@ const EXPORT_LABELS = {
 const state = {
   catalog: null, payload: null, selectedId: null, selectionSource: null,
   visibility: {}, colors: {}, sort: { key: 'pdb_id', direction: 1 },
-  filters: { search: '', association: 'all', qc: 'all', structure: 'all' },
+  filters: { search: '', association: 'all', qc: 'all', structure: 'all', labels: 'all' },
   tolerance: { absolute: 2.0, relative: 0.0 },
+  annotations: {}, bundle: null,
   structureById: new Map(), structureAssociations: {}, structureCache: new Map(),
   loading: false, plotQueue: Promise.resolve(), viewer: null,
 };
@@ -81,6 +82,21 @@ function populateStructureFilter() {
   state.filters.structure = select.value;
 }
 
+function populateLabelFilter() {
+  const select = $('filter-labels');
+  if (!select) return;
+  const previous = state.filters.labels || 'all';
+  const labels = new Set();
+  for (const entry of Object.values(state.annotations || {})) {
+    const list = Array.isArray(entry.classification_labels) ? entry.classification_labels : [];
+    for (const label of list) if (label && label.label) labels.add(String(label.label));
+  }
+  const options = [...labels].sort().map(label => `<option value="${escapeHtml(label)}">Label ${escapeHtml(label)}</option>`).join('');
+  select.innerHTML = `<option value="all">All labels</option><option value="labeled">Labeled</option><option value="unlabeled">Unlabeled</option>${options}`;
+  select.value = previous !== 'all' && previous !== 'labeled' && previous !== 'unlabeled' && !labels.has(previous) ? 'all' : previous;
+  state.filters.labels = select.value;
+}
+
 function syncToleranceInputs() {
   const { absolute, relative } = state.tolerance;
   $('tol-absolute').value = String(absolute);
@@ -115,9 +131,10 @@ function refreshFilteredViews() {
   renderTunnelList(state);
   renderMetrics(state);
 }
-function populateCatalog() {
+function populateCatalog(selectedId = 'synthetic') {
   $('dataset-select').innerHTML = state.catalog.datasets.map(item => `<option value="${item.id}">${item.label}${item.available ? '' : ' — setup required'}</option>`).join('');
-  $('dataset-select').value = 'synthetic';
+  const ids = state.catalog.datasets.map(item => item.id);
+  $('dataset-select').value = ids.includes(selectedId) ? selectedId : 'synthetic';
   const genuine = state.catalog.datasets.find(item => item.id === 'cyp3a4');
   const hint = $('genuine-setup-hint');
   if (hint) {
@@ -148,11 +165,13 @@ async function loadDataset(id, options = {}) {
     const payload = await fetchJson(datasetUrl(id, requestedTolerance));
     const previousSelected = options.keepSelection ? state.selectedId : null;
     state.payload = payload;
+    state.annotations = payload.member_annotations || {};
+    state.bundle = payload.bundle || null;
     state.structureById = new Map((payload.structures || []).map(structure => [structure.structure_id, structure]));
     state.structureAssociations = payload.structure_associations || {};
     state.structureCache = new Map();
     if (!options.preserveFilters) {
-      state.filters = { search: '', association: 'all', qc: 'all', structure: 'all' };
+      state.filters = { search: '', association: 'all', qc: 'all', structure: 'all', labels: 'all' };
     }
     state.colors = Object.fromEntries(payload.analysis.members.map((member, index) => [member.tunnel_id, TUNNEL_COLORS[index % TUNNEL_COLORS.length]]));
     state.visibility = Object.fromEntries(payload.analysis.members.map(member => [member.tunnel_id, true]));
@@ -169,6 +188,7 @@ async function loadDataset(id, options = {}) {
     $('filter-association').value = state.filters.association || 'all';
     $('filter-qc').value = state.filters.qc || 'all';
     populateStructureFilter();
+    populateLabelFilter();
     syncToleranceInputs();
     populateExportLinks();
     renderSummary(payload);
@@ -190,6 +210,32 @@ async function loadDataset(id, options = {}) {
     if (!state.payload) $('dataset-title').textContent = 'Dataset unavailable';
   } finally {
     setLoading(false);
+  }
+}
+
+async function openPreparedDataset(path) {
+  const status = $('open-bundle-status');
+  if (status) status.textContent = 'Verifying bundle…';
+  try {
+    const response = await fetch('/api/datasets/open', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path }),
+    });
+    let body;
+    try { body = await response.json(); } catch { throw new Error(`Local server returned an invalid response (${response.status}).`); }
+    if (!response.ok) throw new Error(body.error || `Opening the prepared dataset failed (HTTP ${response.status}).`);
+    state.catalog = body.catalog || await fetchJson('/api/datasets');
+    populateCatalog(body.dataset_id);
+    if (status) status.textContent = `Opened ${body.dataset_id}`;
+    const dialog = $('open-dialog');
+    if (dialog?.open) dialog.close();
+    await loadDataset(body.dataset_id);
+    return true;
+  } catch (error) {
+    if (status) status.textContent = error.message;
+    showNotice('Could not open prepared dataset', `${error.message} No dataset was opened.`, true);
+    return false;
   }
 }
 
@@ -260,6 +306,7 @@ function attachEvents() {
     state.filters.association = $('filter-association').value;
     state.filters.qc = $('filter-qc').value;
     state.filters.structure = $('filter-structure').value;
+    state.filters.labels = $('filter-labels').value;
     refreshFilteredViews();
   };
   let searchTimer = null;
@@ -271,7 +318,19 @@ function attachEvents() {
     }
     searchTimer = setTimeout(onFilter, 120);
   });
-  ['filter-structure', 'filter-association', 'filter-qc'].forEach(id => $(id).addEventListener('change', onFilter));
+  ['filter-structure', 'filter-association', 'filter-qc', 'filter-labels'].forEach(id => $(id).addEventListener('change', onFilter));
+  $('open-prepared').addEventListener('click', () => {
+    const status = $('open-bundle-status');
+    if (status) status.textContent = '';
+    $('open-dialog').showModal();
+    $('bundle-path').focus();
+  });
+  $('close-open-dialog').addEventListener('click', () => $('open-dialog').close());
+  $('open-dialog').addEventListener('click', event => { if (event.target === $('open-dialog')) $('open-dialog').close(); });
+  $('open-bundle-submit').addEventListener('click', () => openPreparedDataset($('bundle-path').value));
+  $('bundle-path').addEventListener('keydown', event => {
+    if (event.key === 'Enter') { event.preventDefault(); openPreparedDataset($('bundle-path').value); }
+  });
   $('show-filtered').addEventListener('click', () => {
     filteredMembers(state).forEach(member => { state.visibility[member.tunnel_id] = true; });
     applyVisibility();
@@ -319,7 +378,8 @@ function attachEvents() {
     const member = state.payload.analysis.members.find(item => item.tunnel_id === state.selectedId);
     const structureId = state.structureAssociations[state.selectedId];
     const structure = state.payload.structures.find(item => item.structure_id === structureId);
-    showProvenance(member, state.payload.analysis, structure);
+    const annotation = (state.annotations || {})[state.selectedId] || {};
+    showProvenance(member, state.payload.analysis, structure, annotation, state.bundle);
   });
   $('open-help').addEventListener('click', () => showHelp(state.catalog));
   $('close-dialog').addEventListener('click', closeDialog);
@@ -346,5 +406,5 @@ async function initialize() {
   }
 }
 
-window.tunnelomeApp = { state, loadDataset, selectTunnel, refreshPlots, filteredMembers };
+window.tunnelomeApp = { state, loadDataset, openPreparedDataset, selectTunnel, refreshPlots, filteredMembers };
 initialize();

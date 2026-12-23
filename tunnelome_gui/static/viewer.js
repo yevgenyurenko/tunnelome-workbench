@@ -44,9 +44,10 @@ export class MolecularViewport {
     });
   }
 
-  async loadPdb(text, label, color, presetName = 'auto') {
+  async loadStructure(text, format, label, color, presetName = 'auto') {
     const data = await this.plugin.builders.data.rawData({ data: text, label });
-    const trajectory = await this.plugin.builders.structure.parseTrajectory(data, 'pdb');
+    const parseFormat = format === 'mmcif' ? 'mmcif' : 'pdb';
+    const trajectory = await this.plugin.builders.structure.parseTrajectory(data, parseFormat);
     return this.plugin.builders.structure.hierarchy.applyPreset(trajectory, 'default', {
       showUnitcell: false,
       representationPreset: presetName,
@@ -55,6 +56,10 @@ export class MolecularViewport {
         theme: { globalName: 'uniform', globalColorParams: { value: color } },
       },
     });
+  }
+
+  async loadPdb(text, label, color, presetName = 'auto') {
+    return this.loadStructure(text, 'pdb', label, color, presetName);
   }
 
   async load(payload, colors, options = {}) {
@@ -138,8 +143,15 @@ export class MolecularViewport {
       if (fetched.sha256 !== structure.sha256 || fetched.frame_reference_id !== structure.frame_reference_id) {
         throw new Error(`Aligned structure metadata mismatch for ${structureId}.`);
       }
-      const label = `${String(structure.pdb_id).toUpperCase()} aligned structure (${structureId})`;
-      const preset = await this.loadPdb(fetched.data, label, 0x9eb4bd, 'polymer-cartoon');
+      const format = String(fetched.format || structure.format || 'pdb').toLowerCase();
+      if (structure.format && fetched.format && structure.format !== fetched.format) {
+        throw new Error(`Aligned structure format mismatch for ${structureId}.`);
+      }
+      if (format !== 'pdb' && format !== 'mmcif') {
+        throw new Error(`Unsupported aligned structure format for ${structureId}: ${format}.`);
+      }
+      const label = `${String(structure.pdb_id).toUpperCase()} aligned structure (${structureId}, ${format.toUpperCase()})`;
+      const preset = await this.loadStructure(fetched.data, format, label, 0x9eb4bd, 'polymer-cartoon');
       if (this.loadGeneration !== generation) return null;
       const structureData = preset.structure.cell?.obj?.data || preset.structure.obj?.data;
       if (!preset?.structure?.ref || !structureData) {

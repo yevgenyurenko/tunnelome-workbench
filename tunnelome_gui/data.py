@@ -17,8 +17,15 @@ from tunnelome_core.comparative import (
     build_comparative_analysis,
     comparative_csv_documents,
 )
+from tunnelome_core.dataset_bundle import DatasetBundleError, verify_bundle
+from tunnelome_core.mmcif import MMcifStructureError, read_mmcif_atoms_text
 
 EXTERNAL_FIXTURES_ENV = "TUNNELOME_EXTERNAL_FIXTURES_DIR"
+_MMCIF_SUFFIXES = {".cif", ".mmcif"}
+_ATTESTED_LABEL_VERIFICATION = (
+    "attested external classification label from a SHA256-pinned source; "
+    "not independently computed or biologically verified by the Workbench"
+)
 
 # Deterministic documents produced by the unchanged scientific core exporter.
 EXPORT_DOCUMENTS = (
@@ -111,14 +118,191 @@ def _validation_detail(exc: Exception, directory: Path) -> str:
 class DatasetLoader:
     """Load only the bundled synthetic or an explicitly configured genuine ensemble."""
 
-    def __init__(self, repo_root: str | Path, external_root: str | Path | None = None):
+    def __init__(
+        self,
+        repo_root: str | Path,
+        external_root: str | Path | None = None,
+        datasets_dir: str | Path | None = None,
+    ):
         self.repo_root = Path(repo_root).resolve()
         configured = external_root or os.environ.get(EXTERNAL_FIXTURES_ENV)
         self.external_root = Path(configured).expanduser().resolve() if configured else None
+        self.datasets_dir = (
+            Path(datasets_dir).expanduser().resolve() if datasets_dir else None
+        )
         self.synthetic_dir = self.repo_root / "examples" / "synthetic_ensemble"
         self._cache: dict[tuple[str, float, float], dict[str, Any]] = {}
         self._structure_data: dict[str, dict[str, dict[str, Any]]] = {}
         self._structure_metadata: dict[str, dict[str, dict[str, Any]]] = {}
+        self._bundles: dict[str, dict[str, Any]] = {}
+        self._discover_bundles()
+
+    @staticmethod
+    def _bundle_dataset_id(bundle_id: str) -> str:
+        slug = re.sub(r"[^a-z0-9._-]+", "-", str(bundle_id).lower()).strip("-")
+        return f"bundle:{slug or 'dataset'}"
+
+    def _discover_bundles(self) -> None:
+        """Register prepared dataset bundles already placed in the datasets folder."""
+        if self.datasets_dir is None or not self.datasets_dir.is_dir():
+            return
+        for entry in sorted(self.datasets_dir.iterdir(), key=lambda path: path.name):
+            if not entry.is_dir() or not (entry / "bundle.json").is_file():
+                continue
+            try:
+                meta = json.loads((entry / "bundle.json").read_text(encoding="utf-8"))
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+                continue
+            if not isinstance(meta, dict):
+                continue
+            bundle_id = meta.get("bundle_id")
+            if not isinstance(bundle_id, str) or not bundle_id.strip():
+                continue
+            dataset_id = self._bundle_dataset_id(bundle_id)
+            if dataset_id in self._bundles:
+                continue
+            self._bundles[dataset_id] = {
+                "directory": entry.resolve(),
+                "label": str(meta.get("label") or bundle_id),
+                "description": str(meta.get("description") or ""),
+            }
+
+    def _bundle_catalog_entry(self, dataset_id: str, info: dict[str, Any]) -> dict[str, Any]:
+        label = str(info.get("label") or dataset_id)
+        return {
+            "id": dataset_id,
+            "label": label,
+            "short_label": label[:32],
+            "available": True,
+            "kind": "prepared_bundle",
+            "description": str(
+                info.get("description")
+                or "Relocatable prepared dataset bundle with relative SHA256-pinned paths."
+            ),
+            "reason": (
+                "Locally opened dataset bundle; every bundled file SHA256 is "
+                "re-verified before the dataset is loaded."
+            ),
+        }
+
+    def open_bundle(self, path: str | Path) -> dict[str, Any]:
+        """Verify and register a prepared dataset bundle folder for GUI loading."""
+        raw = str(path or "").strip()
+        if not raw:
+            raise DatasetError(
+                "Enter the absolute folder path of a prepared dataset bundle.",
+                status=400,
+                code="invalid_bundle_path",
+            )
+        candidate = Path(raw).expanduser()
+        if not candidate.is_absolute():
+            raise DatasetError(
+                "Enter an absolute folder path for the prepared dataset bundle.",
+                status=400,
+                code="invalid_bundle_path",
+            )
+        if not candidate.is_dir():
+            raise DatasetError(
+                "The entered prepared dataset folder does not exist or is not a directory.",
+                status=404,
+                code="bundle_not_found",
+            )
+        try:
+            meta = verify_bundle(candidate)
+        except DatasetBundleError as exc:
+            raise DatasetError(
+                f"Prepared dataset bundle rejected: {exc}",
+                status=422,
+                code="invalid_dataset_bundle",
+            ) from exc
+        dataset_id = self._bundle_dataset_id(str(meta.get("bundle_id") or candidate.name))
+        self._bundles[dataset_id] = {
+            "directory": Path(str(meta["bundle_dir"])),
+            "label": str(meta.get("label") or dataset_id),
+            "description": str(meta.get("description") or ""),
+        }
+        self._cache = {
+            key: value for key, value in self._cache.items() if key[0] != dataset_id
+        }
+        return {
+            "dataset_id": dataset_id,
+            "catalog_entry": self._bundle_catalog_entry(dataset_id, self._bundles[dataset_id]),
+            "bundle": self._bundle_summary(meta),
+        }
+
+    @staticmethod
+    def _bundle_summary(meta: dict[str, Any]) -> dict[str, Any]:
+        """Client-safe bundle metadata (no local filesystem paths)."""
+        return {
+            "bundle_id": meta.get("bundle_id"),
+            "label": meta.get("label"),
+            "description": meta.get("description"),
+            "manifest_sha256": meta.get("manifest_sha256"),
+            "source_manifest_sha256": meta.get("source_manifest_sha256"),
+            "file_count": meta.get("file_count"),
+            "total_bytes": meta.get("total_bytes"),
+            "preparation": meta.get("preparation"),
+            "verification": meta.get("verification"),
+        }
+
+    @staticmethod
+    def _member_annotations(manifest_path: Path) -> dict[str, dict[str, Any]]:
+        """Read optional display metadata (labels, MOLE subset chain) from a manifest."""
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise DatasetError(
+                f"Validated manifest could not be re-read for display metadata: {exc}"
+            ) from exc
+        annotations: dict[str, dict[str, Any]] = {}
+        if not isinstance(manifest, dict):
+            return annotations
+        for member in manifest.get("members", []):
+            if not isinstance(member, dict):
+                continue
+            tunnel_id = member.get("member_id")
+            if not isinstance(tunnel_id, str) or not tunnel_id:
+                continue
+            entry: dict[str, Any] = {}
+            labels = member.get("classification_labels")
+            if isinstance(labels, list):
+                normalised: list[dict[str, Any]] = []
+                for label in labels:
+                    if not isinstance(label, dict):
+                        continue
+                    label_text = label.get("label")
+                    if not isinstance(label_text, str) or not label_text:
+                        continue
+                    item: dict[str, Any] = {
+                        "label": label_text,
+                        "scheme": str(label.get("scheme") or ""),
+                        "verification": _ATTESTED_LABEL_VERIFICATION,
+                    }
+                    if isinstance(label.get("meaning"), str):
+                        item["meaning"] = label["meaning"]
+                    if isinstance(label.get("source_kind"), str):
+                        item["source_kind"] = label["source_kind"]
+                    source = label.get("source")
+                    if (
+                        isinstance(source, dict)
+                        and isinstance(source.get("path"), str)
+                        and isinstance(source.get("sha256"), str)
+                    ):
+                        item["source"] = {
+                            "path": source["path"],
+                            "sha256": source["sha256"],
+                        }
+                    normalised.append(item)
+                if normalised:
+                    entry["classification_labels"] = normalised
+            mole_chain = member.get("mole_structure_chain_id")
+            if isinstance(mole_chain, str) and mole_chain.strip():
+                entry["mole_structure_chain_id"] = mole_chain
+                if isinstance(member.get("chain_id"), str):
+                    entry["domain_chain_id"] = member["chain_id"]
+            if entry:
+                annotations[tunnel_id] = entry
+        return annotations
 
     def _cyp3a4_dir(self) -> Path | None:
         if self.external_root is None:
@@ -147,29 +331,33 @@ class DatasetLoader:
             )
         else:
             reason = "Authorized local manifest found; strict validation runs on load."
-        return {
-            "schema_version": SCHEMA_VERSION,
-            "datasets": [
-                {
-                    "id": "synthetic",
-                    "label": "Synthetic benchmark · 9SY1 / 9SY2",
-                    "short_label": "Synthetic",
-                    "available": self.synthetic_dir.joinpath("manifest.json").is_file(),
-                    "kind": "synthetic",
-                    "description": "Original non-biological, self-contained two-structure example.",
-                    "reason": "Bundled and SHA256-pinned; no external data required.",
-                },
-                {
-                    "id": "cyp3a4",
-                    "label": "CYP3A4 comparative ensemble · 5 structures",
-                    "short_label": "CYP3A4",
-                    "available": cyp_dir is not None,
-                    "kind": "genuine",
-                    "description": "Authorized local genuine data; never bundled with the application.",
-                    "reason": reason,
-                },
-            ],
-        }
+        datasets = [
+            {
+                "id": "synthetic",
+                "label": "Synthetic benchmark · 9SY1 / 9SY2",
+                "short_label": "Synthetic",
+                "available": self.synthetic_dir.joinpath("manifest.json").is_file(),
+                "kind": "synthetic",
+                "description": "Original non-biological, self-contained two-structure example.",
+                "reason": "Bundled and SHA256-pinned; no external data required.",
+            },
+            {
+                "id": "cyp3a4",
+                "label": "CYP3A4 comparative ensemble · 5 structures",
+                "short_label": "CYP3A4",
+                "available": cyp_dir is not None,
+                "kind": "genuine",
+                "description": "Authorized local genuine data; never bundled with the application.",
+                "reason": reason,
+            },
+        ]
+        for bundle_dataset_id in sorted(self._bundles):
+            datasets.append(
+                self._bundle_catalog_entry(
+                    bundle_dataset_id, self._bundles[bundle_dataset_id]
+                )
+            )
+        return {"schema_version": SCHEMA_VERSION, "datasets": datasets}
 
     def load(
         self,
@@ -187,6 +375,7 @@ class DatasetLoader:
         key = (dataset_id, absolute, relative)
         if key in self._cache:
             return self._cache[key]
+        bundle_meta: dict[str, Any] | None = None
         if dataset_id == "synthetic":
             directory = self.synthetic_dir
         elif dataset_id == "cyp3a4":
@@ -197,8 +386,23 @@ class DatasetLoader:
                     status=409,
                     code="genuine_data_not_configured",
                 )
+        elif dataset_id in self._bundles:
+            bundle_directory = self._bundles[dataset_id]["directory"]
+            try:
+                bundle_meta = verify_bundle(bundle_directory)
+            except DatasetBundleError as exc:
+                raise DatasetError(
+                    f"Prepared dataset bundle verification failed: {exc}",
+                    status=422,
+                    code="invalid_dataset_bundle",
+                ) from exc
+            directory = Path(str(bundle_meta["manifest_path"])).parent
         else:
-            raise DatasetError("Unknown dataset. Choose Synthetic or CYP3A4.", status=404, code="dataset_not_found")
+            raise DatasetError(
+                "Unknown dataset. Choose Synthetic, CYP3A4 or open a prepared dataset bundle.",
+                status=404,
+                code="dataset_not_found",
+            )
         manifest = directory / "manifest.json"
         try:
             analysis = build_comparative_analysis(
@@ -218,13 +422,33 @@ class DatasetLoader:
         self._structure_metadata[dataset_id] = {
             item["structure_id"]: item for item in structures
         }
+        member_annotations = self._member_annotations(manifest)
+        catalog_entry = next(
+            (item for item in self.catalog()["datasets"] if item["id"] == dataset_id),
+            None,
+        )
+        if dataset_id == "synthetic":
+            dataset_kind = "synthetic"
+        elif dataset_id == "cyp3a4":
+            dataset_kind = "genuine"
+        else:
+            dataset_kind = "prepared"
+        dataset_block: dict[str, Any] = {
+            "id": dataset_id,
+            "label": (
+                (bundle_meta or {}).get("label")
+                or (catalog_entry or {}).get("label")
+                or dataset_id
+            ),
+            "kind": dataset_kind,
+            "manifest_name": "manifest.json",
+        }
+        if catalog_entry and catalog_entry.get("description"):
+            dataset_block["description"] = catalog_entry["description"]
         payload = {
-            "dataset": {
-                "id": dataset_id,
-                "label": next(item["label"] for item in self.catalog()["datasets"] if item["id"] == dataset_id),
-                "kind": "synthetic" if dataset_id == "synthetic" else "genuine",
-                "manifest_name": "manifest.json",
-            },
+            "dataset": dataset_block,
+            "bundle": self._bundle_summary(bundle_meta) if bundle_meta is not None else None,
+            "member_annotations": member_annotations,
             "analysis": analysis,
             "structures": structures,
             "structure_associations": associations,
@@ -247,6 +471,8 @@ class DatasetLoader:
                 "duplicate_aligned_representations_deduplicated": len(structures) < len(analysis["members"]),
                 "structures_embedded_in_dataset_payload": False,
                 "lazy_structure_endpoint": f"/api/datasets/{dataset_id}/structures/{{structure_id}}",
+                "structure_formats": sorted({item["format"] for item in structures}),
+                "dataset_bundle_verified": bundle_meta is not None,
             },
         }
         json.dumps(payload, allow_nan=False)
@@ -284,6 +510,7 @@ class DatasetLoader:
                     "relative_path": record["relative_path"],
                     "sha256": digest,
                     "size_bytes": record["size_bytes"],
+                    "format": record["format"],
                     "frame_reference_id": record["frame_reference_id"],
                 }
                 unique[digest] = structure
@@ -324,7 +551,7 @@ class DatasetLoader:
                 status=409,
                 code="structure_hash_changed",
             )
-        return {**metadata, "data": record["data"]}
+        return {**metadata, "data": record["data"], "format": record["format"]}
 
     def export_document(
         self,
@@ -406,12 +633,41 @@ class DatasetLoader:
         digest = hashlib.sha256(encoded).hexdigest()
         if digest != source["sha256"] or len(encoded) != source.get("size_bytes", len(encoded)):
             raise DatasetError(f"Aligned structure hash/size mismatch for {member['tunnel_id']}; reload the verified source package.")
+        suffix = path.suffix.lower()
+        if suffix in _MMCIF_SUFFIXES:
+            structure_format = "mmcif"
+        elif suffix == ".pdb":
+            structure_format = "pdb"
+        else:
+            raise DatasetError(
+                f"Aligned structure for {member['tunnel_id']} has an unsupported format "
+                f"({path.suffix or 'no suffix'}); expected .pdb, .cif or .mmcif."
+            )
         try:
             text = encoded.decode("utf-8")
         except UnicodeDecodeError as exc:
-            raise DatasetError(f"Aligned structure for {member['tunnel_id']} is not a text PDB file.") from exc
-        if "ATOM  " not in text and "HETATM" not in text:
-            raise DatasetError(f"Aligned structure for {member['tunnel_id']} contains no molecular coordinates.")
+            raise DatasetError(
+                f"Aligned structure for {member['tunnel_id']} is not UTF-8 text ({structure_format.upper()})."
+            ) from exc
+        if structure_format == "pdb":
+            if "ATOM  " not in text and "HETATM" not in text:
+                raise DatasetError(
+                    f"Aligned structure for {member['tunnel_id']} contains no molecular coordinates."
+                )
+        else:
+            try:
+                atoms = read_mmcif_atoms_text(
+                    text, context=f"aligned_structure:{member['tunnel_id']}"
+                )
+            except MMcifStructureError as exc:
+                raise DatasetError(
+                    f"Aligned structure for {member['tunnel_id']} is not a valid mmCIF "
+                    f"_atom_site structure: {exc}"
+                ) from exc
+            if not atoms:
+                raise DatasetError(
+                    f"Aligned structure for {member['tunnel_id']} contains no molecular coordinates."
+                )
         return {
             "tunnel_id": member["tunnel_id"],
             "pdb_id": member["pdb_id"],
@@ -419,6 +675,7 @@ class DatasetLoader:
             "relative_path": source["path"],
             "sha256": digest,
             "size_bytes": len(encoded),
+            "format": structure_format,
             "frame_reference_id": analysis["alignment_reference"]["reference_id"],
             "data": text,
         }

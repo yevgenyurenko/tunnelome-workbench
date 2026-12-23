@@ -158,6 +158,80 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
                 "code": "internal_error",
             }, status=500)
 
+    def do_POST(self) -> None:  # noqa: N802 - stdlib handler API
+        parsed = urlsplit(self.path)
+        path = unquote(parsed.path)
+        try:
+            if path != "/api/datasets/open":
+                raise DatasetError(
+                    "Invalid POST endpoint.", status=404, code="not_found"
+                )
+            self._require_local_json_request()
+            length_header = self.headers.get("Content-Length")
+            try:
+                length = int(length_header) if length_header is not None else 0
+            except ValueError as exc:
+                raise DatasetError(
+                    "Invalid request body length.", status=400, code="invalid_request"
+                ) from exc
+            if length <= 0 or length > 16384:
+                raise DatasetError(
+                    "Request body must be a small JSON object.",
+                    status=400,
+                    code="invalid_request",
+                )
+            raw = self.rfile.read(length)
+            try:
+                body = json.loads(raw.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise DatasetError(
+                    "Request body must be a valid JSON object.",
+                    status=400,
+                    code="invalid_request",
+                ) from exc
+            if not isinstance(body, dict) or not isinstance(body.get("path"), str):
+                raise DatasetError(
+                    'Provide the prepared dataset folder as {"path": "..."}.',
+                    status=400,
+                    code="invalid_request",
+                )
+            result = self.loader.open_bundle(body["path"])
+            self._json({"status": "opened", **result, "catalog": self.loader.catalog()})
+        except DatasetError as exc:
+            self._json({"error": str(exc), "code": exc.code}, status=exc.status)
+        except (BrokenPipeError, ConnectionResetError):
+            return
+        except Exception as exc:
+            self._json(
+                {
+                    "error": f"Unexpected local application error: {exc}.",
+                    "code": "internal_error",
+                },
+                status=500,
+            )
+
+    def _require_local_json_request(self) -> None:
+        """Reject cross-origin or non-JSON dataset open requests (loopback CSRF guard)."""
+        content_type = (
+            (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        )
+        if content_type != "application/json":
+            raise DatasetError(
+                "Use Content-Type: application/json for dataset open requests.",
+                status=415,
+                code="unsupported_media_type",
+            )
+        origin = (self.headers.get("Origin") or "").strip().rstrip("/")
+        if origin:
+            host = (self.headers.get("Host") or "").strip().rstrip("/")
+            allowed = {f"http://{host}", f"https://{host}"} if host else set()
+            if origin not in allowed:
+                raise DatasetError(
+                    "Cross-origin dataset open requests are not allowed.",
+                    status=403,
+                    code="forbidden_origin",
+                )
+
     def _json(self, payload: dict[str, Any], *, status: int = 200) -> None:
         encoded = (json.dumps(payload, sort_keys=True, allow_nan=False) + "\n").encode("utf-8")
         compressible = len(encoded) >= _GZIP_MIN_BYTES
@@ -266,10 +340,11 @@ def create_server(
     *,
     external_root: str | Path | None = None,
     repo_root: str | Path = REPO_ROOT,
+    datasets_dir: str | Path | None = None,
 ) -> WorkbenchHTTPServer:
     if host not in {"127.0.0.1", "localhost"}:
         raise ValueError("The GUI is loopback-only; use 127.0.0.1 or localhost.")
-    loader = DatasetLoader(repo_root, external_root)
+    loader = DatasetLoader(repo_root, external_root, datasets_dir=datasets_dir)
     handler = type("ConfiguredWorkbenchHandler", (WorkbenchRequestHandler,), {
         "loader": loader,
         "static_root": STATIC_ROOT,
@@ -282,6 +357,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--host", default="127.0.0.1", choices=("127.0.0.1", "localhost"))
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--cyp3a4-root", help="Authorized Task 06 fixture root; genuine data stays local.")
+    parser.add_argument(
+        "--datasets-dir",
+        help=(
+            "Optional folder containing prepared dataset bundles (relative SHA256-pinned "
+            "paths) to list at startup. Bundles can also be opened from the GUI without "
+            "any command-line option."
+        ),
+    )
     parser.add_argument("--open-browser", action="store_true", help="Open the local URL in the default browser.")
     return parser
 
@@ -289,7 +372,12 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
-        server = create_server(args.host, args.port, external_root=args.cyp3a4_root)
+        server = create_server(
+            args.host,
+            args.port,
+            external_root=args.cyp3a4_root,
+            datasets_dir=args.datasets_dir,
+        )
     except OSError as exc:
         port_busy = exc.errno in {errno.EADDRINUSE, 10048, 10013} or "already in use" in str(exc).lower()
         if port_busy:

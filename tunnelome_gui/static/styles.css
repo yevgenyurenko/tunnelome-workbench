@@ -105,3 +105,10 @@ th button{padding:8px 9px}
   .table-wrap{max-height:150px}
   .viewport-panel{min-height:290px}
 }
+.label-chip{display:inline-block;font-size:10px;font-weight:600;letter-spacing:.02em;color:#155e58;background:#e6f5f2;border:1px solid #b9e2da;border-radius:999px;padding:0 6px;margin-top:2px;cursor:help}
+.tunnel-labels{display:flex;flex-wrap:wrap;gap:2px}
+.table-label{font-size:10px;color:#35545e;white-space:nowrap}
+.field-label{display:block;font-size:11px;font-weight:600;color:#35545e;margin:10px 0 4px}
+.text-input{width:100%;box-sizing:border-box;height:30px;border:1px solid var(--line,#cfdadd);border-radius:5px;padding:0 8px;font:inherit;font-size:12px}
+.dialog-actions{display:flex;align-items:center;gap:10px;margin-top:10px}
+.dialog-actions .muted{overflow-wrap:anywhere}
