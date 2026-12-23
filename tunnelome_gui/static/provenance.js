@@ -23,7 +23,7 @@ export function showProvenance(member, analysis, structure, annotation = {}, bun
     : '<p>No external classification label is recorded for this tunnel.</p>';
   const moleChain = annotation.mole_structure_chain_id;
   const moleChainHtml = moleChain
-    ? `<h3>Declared MOLE subset chain</h3><p><strong>${escapeHtml(moleChain)}</strong> — declared <code>mole_structure_chain_id</code> (domain chain <strong>${escapeHtml(annotation.domain_chain_id || item.chain)}</strong>). The strict importer verifies that the domain rigid transform R·p+t covers all atoms of this declared subset chain against the aligned structure; missing or inconsistent aligned-chain evidence rejects the member.</p>`
+    ? `<h3>Declared MOLE subset chain</h3><p><strong>${escapeHtml(moleChain)}</strong> — declared <code>mole_structure_chain_id</code> (domain chain <strong>${escapeHtml(annotation.domain_chain_id || item.chain)}</strong>). The strict importer verifies that the domain rigid transform R·p+t covers all atoms of this declared subset chain against the aligned structure (serial-independent atom identity, exact identity-set equality); missing or inconsistent aligned-chain evidence rejects the member.</p>`
     : '';
   const structureFormat = String(structure.format || 'pdb').toUpperCase();
   const bundleHtml = bundle

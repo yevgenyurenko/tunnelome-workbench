@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
+import re
 import sys
 import threading
 import urllib.request
@@ -15,7 +17,43 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from playwright.sync_api import sync_playwright  # noqa: E402
 from tests.gui_verification import verify_comparative_payload  # noqa: E402
+from tunnelome_core.mmcif import read_mmcif_atoms_text  # noqa: E402
 from tunnelome_gui.server import create_server  # noqa: E402
+
+
+def match_coordinates(expected, actual, tolerance=0.001):
+    """Order-independent nearest-coordinate matching within ``tolerance`` A."""
+    buckets: dict[tuple[int, int, int], list[int]] = {}
+    for index, point in enumerate(actual):
+        key = (
+            math.floor(point[0] * 100),
+            math.floor(point[1] * 100),
+            math.floor(point[2] * 100),
+        )
+        buckets.setdefault(key, []).append(index)
+    used: set[int] = set()
+    maximum = 0.0
+    for point in expected:
+        base = (
+            math.floor(point[0] * 100),
+            math.floor(point[1] * 100),
+            math.floor(point[2] * 100),
+        )
+        best = None
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for dz in (-1, 0, 1):
+                    for index in buckets.get((base[0] + dx, base[1] + dy, base[2] + dz), []):
+                        if index in used:
+                            continue
+                        distance = math.dist(point, actual[index])
+                        if best is None or distance < best[0]:
+                            best = (distance, index)
+        if best is None or best[0] > tolerance:
+            return False, None
+        used.add(best[1])
+        maximum = max(maximum, best[0])
+    return len(expected) == len(actual), maximum
 
 
 class BrowserAudit:
@@ -95,16 +133,43 @@ class BrowserAudit:
             self.check(len(actual["marker"]) == 1 and all(abs(a - e) <= 0.00050001 for a, e in zip(actual["marker"][0], bottleneck)), f'{dataset_id}: bottleneck marker coordinates {member["tunnel_id"]}')
             structure_id = payload["structure_associations"][member["tunnel_id"]]
             if structure_id not in structure_data:
-                structure_data[structure_id] = self.structure_from_api(dataset_id, structure_id)["data"]
-            self.check(
-                structure_by_id[structure_id]["sha256"] == self.structure_from_api(dataset_id, structure_id)["sha256"],
-                f'{dataset_id}: lazy structure SHA256 match {structure_id}',
-            )
-            expected_atoms = [[float(line[30:38]), float(line[38:46]), float(line[46:54])] for line in structure_data[structure_id].splitlines() if line.startswith(("ATOM  ", "HETATM"))]
-            expected_keys = sorted(tuple(round(value, 3) for value in point) for point in expected_atoms)
-            actual_keys = sorted(tuple(round(value, 3) for value in point) for point in actual["protein"])
-            mismatch = next(({"index": index, "source": source, "molstar": scene} for index, (source, scene) in enumerate(zip(expected_keys, actual_keys)) if source != scene), None)
-            self.check(expected_keys == actual_keys, f'{dataset_id}: all aligned protein coordinates {member["tunnel_id"]}', {"structure_id": structure_id, "source_atom_count": len(expected_keys), "molstar_atom_count": len(actual_keys), "first_mismatch": mismatch, "comparison": "order-independent coordinate multisets at source PDB precision"})
+                fetched_structure = self.structure_from_api(dataset_id, structure_id)
+                structure_data[structure_id] = fetched_structure["data"]
+                self.check(
+                    structure_by_id[structure_id]["sha256"] == fetched_structure["sha256"]
+                    and structure_by_id[structure_id].get("format", "pdb")
+                    == fetched_structure.get("format", "pdb"),
+                    f'{dataset_id}: lazy structure SHA256/format match {structure_id}',
+                )
+            structure_meta = structure_by_id[structure_id]
+            structure_format = structure_meta.get("format", "pdb")
+            if structure_format == "mmcif":
+                atoms = read_mmcif_atoms_text(
+                    structure_data[structure_id], context=f"browser:{structure_id}"
+                )
+                expected_atoms = [list(coords) for coords in atoms.values()]
+                matched, maximum_delta = match_coordinates(
+                    expected_atoms, actual["protein"], tolerance=0.001
+                )
+                self.check(
+                    matched and maximum_delta is not None and maximum_delta <= 0.001,
+                    f'{dataset_id}: all aligned mmCIF protein coordinates {member["tunnel_id"]}',
+                    {
+                        "structure_id": structure_id,
+                        "format": "mmcif",
+                        "source_atom_count": len(expected_atoms),
+                        "molstar_atom_count": len(actual["protein"]),
+                        "max_absolute_difference_angstrom": maximum_delta,
+                        "tolerance_angstrom": 0.001,
+                        "comparison": "order-independent nearest-coordinate match of Mol* mmcif-parsed coordinates against the verified source mmCIF",
+                    },
+                )
+            else:
+                expected_atoms = [[float(line[30:38]), float(line[38:46]), float(line[46:54])] for line in structure_data[structure_id].splitlines() if line.startswith(("ATOM  ", "HETATM"))]
+                expected_keys = sorted(tuple(round(value, 3) for value in point) for point in expected_atoms)
+                actual_keys = sorted(tuple(round(value, 3) for value in point) for point in actual["protein"])
+                mismatch = next(({"index": index, "source": source, "molstar": scene} for index, (source, scene) in enumerate(zip(expected_keys, actual_keys)) if source != scene), None)
+                self.check(expected_keys == actual_keys, f'{dataset_id}: all aligned protein coordinates {member["tunnel_id"]}', {"structure_id": structure_id, "format": "pdb", "source_atom_count": len(expected_keys), "molstar_atom_count": len(actual_keys), "first_mismatch": mismatch, "comparison": "order-independent coordinate multisets at source PDB precision"})
         self.check(maximum_error <= 0.00050001, f"{dataset_id}: all actual Mol* centerline coordinates", {"maximum_absolute_error_angstrom": maximum_error, "tolerance_angstrom": 0.00050001, "note": "Standard PDB visualization transport only; exported values remain full precision."})
         self.check(not self.console_errors, f"{dataset_id}: no browser or WebGL errors", self.console_errors)
 
@@ -224,7 +289,14 @@ class BrowserAudit:
         row_text = row.inner_text()
         row_title = self.page.locator(f'tr[data-tunnel-row="{first["tunnel_id"]}"]').get_attribute("title") or ""
         prefix = f'{first["pdb_id"]}_{first["chain_id"]}_'.lower()
-        domain_short = first["domain_id"][len(prefix):] if first["domain_id"].lower().startswith(prefix) else first["domain_id"]
+        compact = f'{first["pdb_id"]}{first["chain_id"]}'.lower()
+        domain_value = first["domain_id"]
+        if domain_value.lower().startswith(prefix):
+            domain_short = domain_value[len(prefix):]
+        elif domain_value.lower().startswith(compact) and len(domain_value) > len(compact):
+            domain_short = domain_value[len(compact):]
+        else:
+            domain_short = domain_value
         self.check(
             first["pdb_id"].upper() in row_text and f'·{first["chain_id"]}·' in row_text
             and f'·D{domain_short}·' in row_text and f'·T{first["tunnel_number"]}' in row_text
@@ -289,7 +361,186 @@ class BrowserAudit:
             timeout=120000,
         )
 
-    def capture(self, payload: dict) -> None:
+    def open_bundle_via_gui(self, bundle_path: str, expected_dataset_id: str) -> dict:
+        self.page.click("#open-prepared")
+        self.page.wait_for_function(
+            "() => document.getElementById('open-dialog')?.open === true"
+        )
+        self.page.fill("#bundle-path", bundle_path)
+        self.page.click("#open-bundle-submit")
+        self.wait_ready(expected_dataset_id)
+        bundle_state = self.page.evaluate(
+            "() => ({bundle: tunnelomeApp.state.bundle, selected: document.getElementById('dataset-select').value, dialogOpen: document.getElementById('open-dialog').open})"
+        )
+        self.check(
+            bundle_state["bundle"] is not None
+            and bool(bundle_state["bundle"].get("bundle_id"))
+            and bool(bundle_state["bundle"].get("manifest_sha256")),
+            f"{expected_dataset_id}: opened via GUI dialog with verified bundle metadata",
+            {"bundle_id": bundle_state["bundle"] and bundle_state["bundle"].get("bundle_id")},
+        )
+        self.check(
+            bundle_state["selected"] == expected_dataset_id
+            and bundle_state["dialogOpen"] is False,
+            f"{expected_dataset_id}: selector and dialog closed after open",
+            bundle_state,
+        )
+        return self.payload_from_api(expected_dataset_id)
+
+    def test_labels_and_chain_ui(self, payload: dict) -> None:
+        dataset_id = payload["dataset"]["id"]
+        annotations = payload.get("member_annotations") or {}
+        members = payload["analysis"]["members"]
+        labelled = [
+            member["tunnel_id"]
+            for member in members
+            if annotations.get(member["tunnel_id"], {}).get("classification_labels")
+        ]
+        if labelled:
+            chips = self.page.locator(".label-chip").count()
+            self.check(
+                chips >= len(labelled),
+                f"{dataset_id}: classification label chips rendered in explorer",
+                {"chips": chips, "labelled_members": len(labelled)},
+            )
+            self.page.select_option("#filter-labels", "labeled")
+            visible = self.page.locator("[data-tunnel-row]").evaluate_all(
+                "rows=>rows.map(r=>r.dataset.tunnelRow)"
+            )
+            self.check(
+                set(visible) == set(labelled),
+                f"{dataset_id}: label filter 'labeled'",
+                {"visible": len(visible), "expected": len(labelled)},
+            )
+            first_label = annotations[labelled[0]]["classification_labels"][0]["label"]
+            self.page.select_option("#filter-labels", first_label)
+            visible = self.page.locator("[data-tunnel-row]").evaluate_all(
+                "rows=>rows.map(r=>r.dataset.tunnelRow)"
+            )
+            expected = [
+                member["tunnel_id"]
+                for member in members
+                if first_label
+                in [
+                    item["label"]
+                    for item in annotations.get(member["tunnel_id"], {}).get(
+                        "classification_labels", []
+                    )
+                ]
+            ]
+            self.check(
+                visible == expected,
+                f"{dataset_id}: label filter '{first_label}'",
+                {"visible": len(visible), "expected": len(expected)},
+            )
+            self.page.select_option("#filter-labels", "all")
+            target_id = labelled[0]
+            self.page.locator(f'[data-select-tunnel="{target_id}"]').click()
+            self.wait_selected(target_id, "tunnel explorer")
+            details = self.page.locator("#selected-details").inner_text()
+            self.check(
+                "Classification" in details and first_label in details,
+                f"{dataset_id}: selected panel exposes classification label",
+                {"label": first_label},
+            )
+            self.page.click("#open-provenance")
+            provenance = self.page.locator("#dialog-content").inner_text()
+            label_sha = annotations[target_id]["classification_labels"][0]["source"]["sha256"]
+            self.check(
+                first_label in provenance
+                and "attested external classification label" in provenance
+                and "not independently verified" in provenance
+                and label_sha in provenance,
+                f"{dataset_id}: provenance dialog shows pinned attested label evidence",
+            )
+            self.page.click("#close-dialog")
+        else:
+            self.check(
+                self.page.locator(".label-chip").count() == 0,
+                f"{dataset_id}: no fabricated label chips for unlabelled dataset",
+            )
+        first = members[0]
+        row_cells = self.page.locator(f'[data-tunnel-row="{first["tunnel_id"]}"] td')
+        labels_cell = row_cells.last.inner_text().strip()
+        expected_text = ", ".join(
+            item["label"]
+            for item in annotations.get(first["tunnel_id"], {}).get(
+                "classification_labels", []
+            )
+        ) or "—"
+        self.check(
+            labels_cell == expected_text,
+            f"{dataset_id}: metrics table Labels column",
+            {"cell": labels_cell, "expected": expected_text},
+        )
+        cross_members = [
+            member
+            for member in members
+            if annotations.get(member["tunnel_id"], {}).get("mole_structure_chain_id")
+            and annotations[member["tunnel_id"]]["mole_structure_chain_id"]
+            != member["chain_id"]
+        ]
+        if cross_members:
+            target = cross_members[0]
+            mole_chain = annotations[target["tunnel_id"]]["mole_structure_chain_id"]
+            self.page.locator(f'[data-select-tunnel="{target["tunnel_id"]}"]').click()
+            self.wait_selected(target["tunnel_id"], "tunnel explorer")
+            details = self.page.locator("#selected-details").inner_text()
+            self.check(
+                "MOLE subset chain" in details and mole_chain in details,
+                f"{dataset_id}: selected panel exposes declared MOLE subset chain",
+                {"chain": mole_chain},
+            )
+            self.page.click("#open-provenance")
+            provenance = self.page.locator("#dialog-content").inner_text()
+            self.check(
+                "Declared MOLE subset chain" in provenance
+                and "mole_structure_chain_id" in provenance
+                and mole_chain in provenance,
+                f"{dataset_id}: provenance dialog shows cross-chain transform-coverage policy",
+            )
+            self.page.click("#close-dialog")
+
+    def test_export_links_and_qc(self, payload: dict) -> None:
+        dataset_id = payload["dataset"]["id"]
+        links = self.page.locator("#export-links a.export-link").evaluate_all(
+            "links=>links.map(a=>({download:a.download,href:a.getAttribute('href')}))"
+        )
+        expected_names = payload["exports"]["documents"]
+        self.check(
+            [link["download"] for link in links] == expected_names
+            and all(
+                "absolute_tolerance=2" in link["href"]
+                and "relative_tolerance=0" in link["href"]
+                for link in links
+            ),
+            f"{dataset_id}: deterministic export links for prepared bundle",
+            links[:2],
+        )
+        self.page.click("#open-qc")
+        qc_text = self.page.locator("#dialog-content").inner_text()
+        self.check(
+            payload["analysis"]["ensemble_id"] in qc_text
+            and "Classification labels" in qc_text
+            and "Declared MOLE subset chains" in qc_text
+            and "Dataset source" in qc_text,
+            f"{dataset_id}: QC dialog exposes classification, cross-chain and source metadata",
+        )
+        bundle = payload.get("bundle")
+        if bundle:
+            preparation = bundle.get("preparation") or {}
+            self.check(
+                str(bundle.get("bundle_id")) in qc_text
+                and str(bundle.get("manifest_sha256"))[:16] in qc_text
+                and (
+                    not preparation.get("tolerances")
+                    or "Atom tolerance basis" in qc_text
+                ),
+                f"{dataset_id}: QC dialog shows verified bundle identity and tolerance basis",
+            )
+        self.page.click("#close-dialog")
+
+    def capture(self, payload: dict, prefix: str = "09B3", label: str | None = None) -> None:
         dataset_id = payload["dataset"]["id"]
         first = payload["analysis"]["members"][0]["tunnel_id"]
         if self.page.evaluate("() => tunnelomeApp.state.sort.key") != "pdb_id":
@@ -298,14 +549,21 @@ class BrowserAudit:
         self.wait_selected(first)
         self.page.click("#reset-camera")
         self.page.wait_for_timeout(800)
-        main_path = self.output_dir / f'09B1_workbench_{"CYP3A4" if dataset_id == "cyp3a4" else "synthetic"}.png'
+        stem = label or ("CYP3A4" if dataset_id == "cyp3a4" else "synthetic")
+        main_path = self.output_dir / f"{prefix}_workbench_{stem}.png"
         self.page.screenshot(path=str(main_path), full_page=True)
-        if dataset_id == "synthetic":
+        if dataset_id == "synthetic" or prefix != "09B1":
             self.page.click("#open-provenance")
-            self.page.screenshot(path=str(self.output_dir / "09B1_provenance_synthetic.png"), full_page=True)
+            self.page.screenshot(
+                path=str(self.output_dir / f"{prefix}_provenance_{stem}.png"),
+                full_page=True,
+            )
             self.page.click("#close-dialog")
             self.page.click("#open-qc")
-            self.page.screenshot(path=str(self.output_dir / "09B1_qc_synthetic.png"), full_page=True)
+            self.page.screenshot(
+                path=str(self.output_dir / f"{prefix}_qc_{stem}.png"),
+                full_page=True,
+            )
             self.page.click("#close-dialog")
 
     def test_unconfigured_error(self) -> None:
@@ -326,6 +584,7 @@ class BrowserAudit:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cyp3a4-root", help="Optional authorized fixture root for genuine-data browser validation")
+    parser.add_argument("--bundles-dir", help="Optional folder of prepared dataset bundles to open via the GUI dialog")
     parser.add_argument("--output-dir", default="/tmp/tunnelome07_evidence")
     args = parser.parse_args()
     output = Path(args.output_dir).resolve()
@@ -334,7 +593,12 @@ def main() -> int:
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     base_url = f"http://127.0.0.1:{server.server_address[1]}"
-    evidence = {"status": "fail", "started_utc": datetime.now(timezone.utc).isoformat(), "application_url": base_url}
+    evidence = {
+        "status": "fail",
+        "started_utc": datetime.now(timezone.utc).isoformat(),
+        "application_url": base_url,
+        "bundles": [],
+    }
     audit = None
     return_code = 1
     try:
@@ -354,16 +618,59 @@ def main() -> int:
                 audit.test_molstar_pick(synthetic)
                 audit.test_dialogs(synthetic)
                 audit.test_controls_and_exports(synthetic)
-                audit.capture(synthetic)
+                audit.test_labels_and_chain_ui(synthetic)
+                audit.test_export_links_and_qc(synthetic)
+                audit.capture(synthetic, prefix="09B3", label="synthetic")
                 if args.cyp3a4_root:
                     genuine = audit.load_dataset("cyp3a4")
                     audit.verify_science(genuine)
                     audit.test_selection_and_sorting(genuine)
                     audit.test_visibility_and_camera(genuine)
                     audit.test_dialogs(genuine)
-                    audit.capture(genuine)
+                    audit.test_labels_and_chain_ui(genuine)
+                    audit.test_export_links_and_qc(genuine)
+                    audit.capture(genuine, prefix="09B3", label="CYP3A4")
                 else:
                     audit.test_unconfigured_error()
+                if args.bundles_dir:
+                    bundles_root = Path(args.bundles_dir).resolve()
+                    for bundle_dir in sorted(bundles_root.iterdir(), key=lambda p: p.name):
+                        if not bundle_dir.is_dir() or not (bundle_dir / "bundle.json").is_file():
+                            continue
+                        meta = json.loads(
+                            (bundle_dir / "bundle.json").read_text(encoding="utf-8")
+                        )
+                        slug = re.sub(
+                            r"[^a-z0-9._-]+", "-", str(meta["bundle_id"]).lower()
+                        ).strip("-")
+                        dataset_id = f"bundle:{slug}"
+                        print(f"Opening prepared bundle {meta['bundle_id']} via GUI dialog", flush=True)
+                        bundle_payload = audit.open_bundle_via_gui(str(bundle_dir), dataset_id)
+                        audit.verify_science(bundle_payload)
+                        audit.test_selection_and_sorting(bundle_payload)
+                        audit.test_visibility_and_camera(bundle_payload)
+                        audit.test_dialogs(bundle_payload)
+                        audit.test_labels_and_chain_ui(bundle_payload)
+                        audit.test_export_links_and_qc(bundle_payload)
+                        if bundle_payload["analysis"]["tunnel_count"] <= 5:
+                            audit.test_controls_and_exports(bundle_payload)
+                        audit.capture(
+                            bundle_payload, prefix="09B3", label=str(meta["bundle_id"])
+                        )
+                        evidence["bundles"].append(
+                            {
+                                "dataset_id": dataset_id,
+                                "bundle_id": meta["bundle_id"],
+                                "label": meta.get("label"),
+                                "tunnel_count": bundle_payload["analysis"]["tunnel_count"],
+                                "structure_formats": bundle_payload["validation"].get(
+                                    "structure_formats"
+                                ),
+                                "bundle_manifest_sha256": bundle_payload["bundle"][
+                                    "manifest_sha256"
+                                ],
+                            }
+                        )
                 audit.check(not audit.console_errors, "Complete browser audit has no JavaScript/WebGL errors", audit.console_errors)
                 evidence["status"] = "pass"
                 return_code = 0
