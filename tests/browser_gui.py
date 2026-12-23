@@ -122,6 +122,7 @@ class BrowserAudit:
         self.check(plot_data["z"] == payload["analysis"]["pairwise_similarity"]["symmetric_distance_matrix"], f"{dataset_id}: exact Plotly heatmap matrix")
         coordinates = self.page.evaluate("""members => members.map(m=>({id:m.tunnel_id,center:tunnelomeApp.state.viewer.getCoordinates(m.tunnel_id),marker:tunnelomeApp.state.viewer.getCoordinates(m.tunnel_id,'marker'),protein:tunnelomeApp.state.viewer.getCoordinates(m.tunnel_id,'protein')}))""", members)
         structure_data = {}
+        structure_expected = {}
         structure_by_id = {item["structure_id"]: item for item in payload["structures"]}
         maximum_error = 0.0
         for member, actual in zip(members, coordinates):
@@ -144,10 +145,14 @@ class BrowserAudit:
             structure_meta = structure_by_id[structure_id]
             structure_format = structure_meta.get("format", "pdb")
             if structure_format == "mmcif":
-                atoms = read_mmcif_atoms_text(
-                    structure_data[structure_id], context=f"browser:{structure_id}"
-                )
-                expected_atoms = [list(coords) for coords in atoms.values()]
+                if structure_id not in structure_expected:
+                    atoms = read_mmcif_atoms_text(
+                        structure_data[structure_id], context=f"browser:{structure_id}"
+                    )
+                    structure_expected[structure_id] = [
+                        list(coords) for coords in atoms.values()
+                    ]
+                expected_atoms = structure_expected[structure_id]
                 matched, maximum_delta = match_coordinates(
                     expected_atoms, actual["protein"], tolerance=0.001
                 )
@@ -165,7 +170,9 @@ class BrowserAudit:
                     },
                 )
             else:
-                expected_atoms = [[float(line[30:38]), float(line[38:46]), float(line[46:54])] for line in structure_data[structure_id].splitlines() if line.startswith(("ATOM  ", "HETATM"))]
+                if structure_id not in structure_expected:
+                    structure_expected[structure_id] = [[float(line[30:38]), float(line[38:46]), float(line[46:54])] for line in structure_data[structure_id].splitlines() if line.startswith(("ATOM  ", "HETATM"))]
+                expected_atoms = structure_expected[structure_id]
                 expected_keys = sorted(tuple(round(value, 3) for value in point) for point in expected_atoms)
                 actual_keys = sorted(tuple(round(value, 3) for value in point) for point in actual["protein"])
                 mismatch = next(({"index": index, "source": source, "molstar": scene} for index, (source, scene) in enumerate(zip(expected_keys, actual_keys)) if source != scene), None)
