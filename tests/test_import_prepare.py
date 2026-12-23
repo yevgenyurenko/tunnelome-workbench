@@ -42,6 +42,7 @@ from tunnelome_core.import_prepare import (
 from tunnelome_core.mmcif import (
     MMcifStructureError,
     read_mmcif_atoms,
+    read_mmcif_atoms_text,
     read_mmcif_entry_id,
 )
 
@@ -303,6 +304,21 @@ class MMcifReaderTests(unittest.TestCase):
             cif.write_text("data_9SY1\n_entry.id 9SY1\n", encoding="utf-8")
             with self.assertRaisesRegex(MMcifStructureError, "no _atom_site loop"):
                 read_mmcif_atoms(cif)
+
+    def test_text_reader_matches_path_reader(self):
+        pdb = SYNTHETIC_DIR / "structures" / "9SY1.pdb"
+        text = pdb_to_mmcif(pdb, "9SY1")
+        with tempfile.TemporaryDirectory() as directory:
+            cif = Path(directory) / "9sy1.cif"
+            cif.write_text(text, encoding="utf-8")
+            self.assertEqual(
+                read_mmcif_atoms_text(text, chain_id="A"),
+                read_mmcif_atoms(cif, chain_id="A"),
+            )
+            self.assertEqual(
+                read_mmcif_atoms_text(text),
+                read_mmcif_atoms(cif),
+            )
 
 
 class MoleStructureChainTests(unittest.TestCase):
@@ -570,6 +586,21 @@ class ChannelSorterAdapterTests(unittest.TestCase):
         self.assertEqual(member["structure_evidence"]["structure_format"], "mmcif")
         self.assertTrue(member["mole_structure_association"]["exact_source_subset"])
 
+    def test_selection_inventory_counts_labels_and_attested(self):
+        report = self.result["report"]
+        self.assertEqual(report["inventory"]["scope"], "dataset_wide_discovery")
+        selection = report["selection_inventory"]
+        self.assertEqual(selection["scope"], "selected_manifest_members")
+        self.assertEqual(selection["tunnel_count"], 2)
+        self.assertEqual(selection["structure_count"], 2)
+        self.assertEqual(selection["domain_count"], 2)
+        self.assertEqual(selection["labeled_member_count"], 2)
+        self.assertEqual(selection["cross_chain_mole_structure_count"], 0)
+        self.assertEqual(
+            report["selection"]["selected_expected_association"]["curated_attested_only"], 2
+        )
+        self.assertEqual(len(report["selection"]["selection_digest"]), 64)
+
     def test_tampered_label_source_hash_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             run_dir = Path(directory) / "run"
@@ -723,6 +754,299 @@ class GenuineGpcrAdapterTests(unittest.TestCase):
         member = members["2vt4A00_tunnel_1"]
         self.assertEqual(member["classification_labels"][0]["label"], "s")
         self.assertTrue(member["mole_structure_association"]["exact_source_subset"])
+
+
+class CrossChainTransformCoverageTests(unittest.TestCase):
+    """Task 09B-3 / audit P2-1: rigid-transform coverage of declared subset chains."""
+
+    COMMON = {
+        "dataset_kind": "prepared-cyp",
+        "protein": "SYNTHETIC",
+        "association_policy": "allow_attested",
+        "cross_member_max_rmsd": 1.0,
+        "cross_member_min_matched": 6,
+    }
+
+    @staticmethod
+    def _fixture(directory: Path) -> Path:
+        root = directory / "prepared_chain_b"
+        build_prepared_cyp(root)
+        add_chain_b_tunnel(root)
+        return root
+
+    def _prepare(self, root: Path):
+        return prepare_dataset(
+            root=root, ensemble_id="synthetic-chain-coverage", **self.COMMON
+        )
+
+    def test_cross_chain_coverage_is_measured_and_imported(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self._fixture(Path(directory))
+            result = self._prepare(root)
+            record = next(
+                item
+                for item in result["report"]["members"]
+                if item["member_id"] == "9sy1_A_01_tunnel_2"
+            )
+            self.assertEqual(record["status"], "compatible")
+            coverage = record["cross_chain_transform_coverage"]
+            self.assertIsNotNone(coverage)
+            self.assertEqual(coverage["residual_status"], "measured")
+            self.assertEqual(coverage["chain_id"], "B")
+            self.assertEqual(coverage["shared_atom_keys"], 6)
+            self.assertEqual(coverage["rms_residual_angstrom"], 0.0)
+            self.assertEqual(coverage["max_residual_angstrom"], 0.0)
+            summary = result["report"]["cross_chain_transform_coverage"]
+            self.assertEqual(summary["checked_tunnel_count"], 1)
+            self.assertEqual(summary["measured_count"], 1)
+            self.assertEqual(summary["failed_count"], 0)
+            paths = write_preparation_result(result, directory)
+            imported = import_ensemble(paths["manifest"]["path"])
+            member = next(
+                item
+                for item in imported.ensemble["members"]
+                if item["member_id"] == "9sy1_A_01_tunnel_2"
+            )
+            evidence = member["cross_chain_transform_association"]
+            self.assertEqual(evidence["matched_atom_count"], 6)
+            self.assertEqual(evidence["chain_id"], "B")
+            self.assertEqual(evidence["chain_role"], "declared_mole_structure_chain")
+            self.assertLess(evidence["max_residual_angstrom"], 0.0015)
+
+    def test_missing_aligned_declared_chain_blocks_adapter(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self._fixture(Path(directory))
+            aligned = root / "pdb_overprot_aligned" / "9SY1_overprot.pdb"
+            lines = [
+                line
+                for line in aligned.read_text(encoding="utf-8").splitlines()
+                if not (line.startswith("ATOM  ") and line[21] == "B")
+            ]
+            aligned.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            result = self._prepare(root)
+            record = next(
+                item
+                for item in result["report"]["members"]
+                if item["member_id"] == "9sy1_A_01_tunnel_2"
+            )
+            self.assertEqual(record["status"], "incompatible")
+            self.assertTrue(
+                any(
+                    blocker.startswith(
+                        "cross_chain_transform_coverage_missing_declared_chain:B"
+                    )
+                    for blocker in record["blockers"]
+                ),
+                record["blockers"],
+            )
+            self.assertEqual(
+                result["report"]["cross_chain_transform_coverage"]["failed_count"], 1
+            )
+            self.assertEqual(
+                [member["member_id"] for member in result["manifest"]["members"]],
+                ["9sy1_A_01_tunnel_1", "9sy2_A_01_tunnel_1"],
+            )
+            with self.assertRaisesRegex(ImportPreparationError, "incompatible"):
+                prepare_dataset(
+                    root=root,
+                    ensemble_id="chain-b-selected",
+                    include_tunnels=["9sy1:2"],
+                    **self.COMMON,
+                )
+
+
+class CrossChainTransformCoverageRejectionTests(CrossChainTransformCoverageTests):
+    """Negative regression tests: missing/inconsistent aligned-chain evidence."""
+
+    def test_inconsistent_aligned_declared_chain_blocks_adapter(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self._fixture(Path(directory))
+            aligned = root / "pdb_overprot_aligned" / "9SY1_overprot.pdb"
+            lines = aligned.read_text(encoding="utf-8").splitlines()
+            for index, line in enumerate(lines):
+                if line.startswith("ATOM  ") and line[21] == "B":
+                    shifted = float(line[30:38]) + 0.05
+                    lines[index] = line[:30] + f"{shifted:8.3f}" + line[38:]
+                    break
+            aligned.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            result = self._prepare(root)
+            record = next(
+                item
+                for item in result["report"]["members"]
+                if item["member_id"] == "9sy1_A_01_tunnel_2"
+            )
+            self.assertEqual(record["status"], "incompatible")
+            self.assertTrue(
+                any(
+                    blocker.startswith(
+                        "cross_chain_transform_residual_exceeds_manifest_tolerance:chain=B"
+                    )
+                    for blocker in record["blockers"]
+                ),
+                record["blockers"],
+            )
+
+    @staticmethod
+    def _updated_manifest(base: Path, digest: str) -> Path:
+        manifest_path = base / "manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        for member in manifest["members"]:
+            if member["pdb_id"] == "9sy1":
+                member["aligned_structure"]["sha256"] = digest
+        tampered = base / "manifest_tampered_aligned.json"
+        tampered.write_text(
+            json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+        return tampered
+
+    def test_importer_rejects_missing_aligned_declared_chain(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            root = self._fixture(base)
+            result = self._prepare(root)
+            write_preparation_result(result, base)
+            aligned = root / "pdb_overprot_aligned" / "9SY1_overprot.pdb"
+            lines = [
+                line
+                for line in aligned.read_text(encoding="utf-8").splitlines()
+                if not (line.startswith("ATOM  ") and line[21] == "B")
+            ]
+            aligned.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            tampered = self._updated_manifest(base, sha256(aligned))
+            with self.assertRaises(EnsembleImportError) as caught:
+                import_ensemble(tampered)
+            rejected = caught.exception.report["rejected_inputs"]
+            self.assertTrue(
+                any(
+                    entry["member_id"] == "9sy1_A_01_tunnel_2"
+                    and "cross-chain transform coverage cannot be verified"
+                    in entry["reason"]
+                    for entry in rejected
+                ),
+                rejected,
+            )
+            accepted_ids = [
+                member["member_id"]
+                for member in caught.exception.report["accepted_members"]
+            ]
+            self.assertEqual(accepted_ids, ["9sy1_A_01_tunnel_1", "9sy2_A_01_tunnel_1"])
+
+    def test_importer_rejects_inconsistent_aligned_declared_chain(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            root = self._fixture(base)
+            result = self._prepare(root)
+            write_preparation_result(result, base)
+            aligned = root / "pdb_overprot_aligned" / "9SY1_overprot.pdb"
+            lines = aligned.read_text(encoding="utf-8").splitlines()
+            for index, line in enumerate(lines):
+                if line.startswith("ATOM  ") and line[21] == "B":
+                    shifted = float(line[30:38]) + 0.05
+                    lines[index] = line[:30] + f"{shifted:8.3f}" + line[38:]
+                    break
+            aligned.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            tampered = self._updated_manifest(base, sha256(aligned))
+            with self.assertRaises(EnsembleImportError) as caught:
+                import_ensemble(tampered)
+            rejected = caught.exception.report["rejected_inputs"]
+            self.assertTrue(
+                any(
+                    entry["member_id"] == "9sy1_A_01_tunnel_2"
+                    and "cross-chain rigid-transform coverage failed" in entry["reason"]
+                    and "incorrect structure-transform association" in entry["reason"]
+                    for entry in rejected
+                ),
+                rejected,
+            )
+
+
+class ToleranceBasisAndInventoryTests(unittest.TestCase):
+    """Task 09B-3 / audit P2-3, P2-4: selection-specific basis and inventories."""
+
+    COMMON = {
+        "dataset_kind": "prepared-cyp",
+        "protein": "SYNTHETIC",
+        "cross_member_max_rmsd": 1.0,
+        "cross_member_min_matched": 6,
+    }
+
+    def test_non_default_tolerances_require_explicit_basis(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "prepared"
+            build_prepared_cyp(root)
+            with self.assertRaisesRegex(ImportPreparationError, "tolerance-basis"):
+                prepare_dataset(
+                    root=root,
+                    ensemble_id="tol-fail",
+                    atom_rms_tolerance=0.05,
+                    atom_max_tolerance=0.15,
+                    **self.COMMON,
+                )
+            result = prepare_dataset(
+                root=root,
+                ensemble_id="tol-ok",
+                atom_rms_tolerance=0.05,
+                atom_max_tolerance=0.15,
+                tolerance_basis="measured synthetic test envelope",
+                **self.COMMON,
+            )
+            tolerances = result["report"]["tolerances"]
+            self.assertTrue(tolerances["non_default"])
+            self.assertEqual(tolerances["basis_scope"], "selection_specific")
+            self.assertEqual(len(tolerances["selection_digest"]), 64)
+            envelope = tolerances["measured_selection_envelope"]
+            self.assertEqual(envelope["selected_member_count"], 2)
+            self.assertEqual(envelope["selected_domain_count"], 2)
+            self.assertEqual(envelope["measured_selected_domain_count"], 2)
+            self.assertTrue(envelope["within_manifest_tolerances"])
+            self.assertLessEqual(envelope["max_max_residual_angstrom"], 0.15)
+            self.assertTrue(
+                any(
+                    "selection_digest=" + tolerances["selection_digest"] in note
+                    for note in result["report"]["notes"]
+                )
+            )
+
+    def test_selection_inventory_is_explicit_and_digest_tracks_selection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "prepared"
+            build_prepared_cyp(root)
+            full = prepare_dataset(root=root, ensemble_id="inv-full", **self.COMMON)
+            full_report = full["report"]
+            self.assertEqual(full_report["inventory"]["scope"], "dataset_wide_discovery")
+            self.assertEqual(full_report["inventory"]["tunnel_count"], 2)
+            self.assertEqual(full_report["selection"]["scope"], "selected_manifest_members")
+            self.assertEqual(
+                full_report["selection_inventory"]["scope"], "selected_manifest_members"
+            )
+            self.assertEqual(full_report["selection_inventory"]["tunnel_count"], 2)
+            filtered = prepare_dataset(
+                root=root,
+                ensemble_id="inv-full",
+                include_pdbs=["9sy2"],
+                **self.COMMON,
+            )
+            report = filtered["report"]
+            self.assertEqual(report["inventory"]["tunnel_count"], 2)
+            self.assertEqual(report["inventory"]["compatible_member_count"], 2)
+            self.assertEqual(report["selection"]["selected_member_count"], 1)
+            self.assertEqual(report["selection_inventory"]["tunnel_count"], 1)
+            self.assertEqual(report["selection_inventory"]["structure_count"], 1)
+            self.assertEqual(report["selection_inventory"]["domain_count"], 1)
+            self.assertNotEqual(
+                report["selection"]["selection_digest"],
+                full_report["selection"]["selection_digest"],
+            )
+            again = prepare_dataset(
+                root=root,
+                ensemble_id="inv-full",
+                include_pdbs=["9sy2"],
+                **self.COMMON,
+            )
+            self.assertEqual(
+                again["report"]["selection"]["selection_digest"],
+                report["selection"]["selection_digest"],
+            )
 
 
 if __name__ == "__main__":

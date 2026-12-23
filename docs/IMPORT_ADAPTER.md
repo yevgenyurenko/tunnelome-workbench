@@ -30,14 +30,24 @@ python3 -m tunnelome_core.import_prepare \
   --ensemble-id gpcr-example \
   --protein "ADRB2 (P07700)" \
   --association-policy allow_attested \
-  --include-domains 2vt4A00,2y03A00,3zpqA00,4gpoA00,5a8eA00,6tkoA \
+  --include-domains 2vt4A00,3zpqA00,4gpoA00,5a8eA00,6tkoA \
   --atom-rms-tolerance 0.05 --atom-max-tolerance 0.15 \
   --tolerance-basis "measured OverProt rotated-CIF truncation envelope ..." \
   --cross-member-max-rmsd 2.5 --cross-member-min-matched 250
 ```
 
+> **Note (Task 09B-3, audit P2-5):** the earlier example included `2y03A00`.
+> That domain is **not** compatible as written: its genuine selection contains
+> the multi-chain tunnel structure subsets 13 and 14
+> (`mole_structure_multiple_chains_unsupported`), so requesting
+> `--include-domains ...,2y03A00,...` fails closed with
+> `ImportPreparationError` ("explicitly selected member is incompatible ..."),
+> which is the correct behaviour. Use the five compatible representative domains
+> listed above, or inspect the compatibility report for any other domain first.
+
 Also available as the console script `tunnelome-import-prepare` after
-`pip install -e .`.
+`pip install -e .`. The relocatable bundle tool is `tunnelome-dataset-bundle`
+(see `docs/DATASET_BUNDLES.md` and "Relocatable dataset bundles" below).
 
 Key options: `--association-policy {require_verified,allow_attested}`,
 `--omit-start`, `--start-boundary`, `--atom-rms-tolerance`,
@@ -93,6 +103,34 @@ backward compatible. Existing manifests are validated exactly as before.
   (`s` is GPCR "start polygon" and cytochrome "solvent") intentionally carry no
   `meaning`.
 
+## Cross-chain rigid-transform coverage (Task 09B-3, audit P2-1)
+
+A member with `mole_structure_chain_id != chain_id` (a MOLE structure subset in
+another chain of the same deposited entry, e.g. the 14 `7kvh` chain-B tunnels)
+must be covered by the same verified domain rigid transform `R·p+t` as the
+domain chain. Both stages enforce this fail-closed:
+
+- **Adapter (preflight blocker):** the declared chain's deposited atoms are
+  transformed with the domain rotation JSON and compared to the aligned
+  structure atoms of that same chain. Missing aligned chain, missing transform,
+  key mismatch, or residuals above the manifest atom tolerances produce
+  explicit blockers (`cross_chain_transform_coverage_missing_declared_chain`,
+  `cross_chain_transform_coverage_missing_aligned_structure`,
+  `cross_chain_transform_coverage_unverifiable`,
+  `cross_chain_transform_residual_exceeds_manifest_tolerance`). Per-tunnel
+  measurements are recorded under `cross_chain_transform_coverage` in the
+  report (`measured_count`, `failed_count`, `rows`).
+- **Strict importer (`import_ensemble`):** `_import_member` re-derives the same
+  check from the pinned sources and rejects the member with
+  "cross-chain transform coverage cannot be verified" (missing aligned chain)
+  or "cross-chain rigid-transform coverage failed" (inconsistent aligned
+  coordinates). The accepted evidence is stored as
+  `cross_chain_transform_association` on the member.
+
+Negative regression tests cover both missing and tampered aligned-chain
+evidence in the adapter and the importer (`tests/test_import_prepare.py`).
+Members without `mole_structure_chain_id` (domain-chain subsets) are unchanged.
+
 ## Tolerance and QC policy (no silent relaxation)
 
 - Defaults stay exactly the alpha.3 values: `atom_rms_tolerance = 0.001 A`,
@@ -100,6 +138,13 @@ backward compatible. Existing manifests are validated exactly as before.
   2.0 A`, `min_matched_residues = 400` (dataset-specific CYP3A4 convention).
 - Non-default tolerances must be passed explicitly and are recorded with the
   mandatory `--tolerance-basis` string and `non_default: true` in the report.
+  **Task 09B-3 / audit P2-3:** requesting a non-default atom tolerance with the
+  default basis string fails closed; an explicit measured basis is required.
+  The report records `tolerances.basis_scope = "selection_specific"`, a
+  deterministic `selection_digest` over the selected member IDs and thresholds,
+  and `tolerances.measured_selection_envelope` (measured `R·p+t` residuals for
+  the selected domains only). Re-measure and re-derive tolerances whenever the
+  selected domain set changes; the digest makes a changed selection explicit.
 - The adapter *measures* `R·p+t(original)` vs aligned structure residuals per
   domain (diagnostic only; authoritative verification remains in
   `import_ensemble`). Measured residuals that exceed the requested tolerances
@@ -117,6 +162,48 @@ backward compatible. Existing manifests are validated exactly as before.
   across 12 domains; the single explicit `mole_structure_chain_id` schema
   blocks these explicitly (`mole_structure_multiple_chains_unsupported`)
   pending the collaborator multi-chain policy decision.
+
+## Dataset-wide vs selection inventory (Task 09B-3, audit P2-4)
+
+The compatibility report explicitly separates the two scopes:
+
+- `inventory` — **dataset-wide discovery** scope (`inventory.scope =
+  "dataset_wide_discovery"`): every domain/tunnel discovered under `--root`,
+  compatible or not (e.g. the 7kvh all-24 report shows dataset inventory 112).
+- `selection` / `selection_inventory` — **selected manifest members** scope
+  (`scope = "selected_manifest_members"`): counts for the emitted manifest
+  only (`tunnel_count`, `structure_count`, `domain_count`,
+  `labeled_member_count`, `cross_chain_mole_structure_count`,
+  `selected_expected_association`, `selection_digest`).
+
+Downstream summary artifacts must keep these two scopes separate (do not put
+dataset-wide inventory next to a filtered manifest without the selection
+counts).
+
+## Relocatable dataset bundles (Task 09B-3, audit P2-2)
+
+Adapter manifests pin absolute local paths of the authorized source dataset and
+therefore are not portable. `tunnelome_core.dataset_bundle` creates a
+self-contained, relocatable bundle for the GUI:
+
+```bash
+python3 -m tunnelome_core.dataset_bundle create \
+  --manifest /path/to/prepared/manifest.json \
+  --report /path/to/prepared/compatibility_report.json \
+  --output-dir /path/to/bundle --label "CYP3A4 7KVH all 24"
+
+python3 -m tunnelome_core.dataset_bundle verify /path/to/bundle
+```
+
+Every SHA256-pinned source (alignment evidence, structures, profiles, MOLE
+subsets, transform, domain metadata, run evidence, classification labels) is
+copied byte-for-byte to `sources/<aa>/<sha16>/<original-name>` and every
+`path`/`origin_path` is rewritten to a relative POSIX path. `bundle.json` pins
+the bundle id, source manifest hash, preparation metadata and every file hash.
+No scientific data, source units or labels are modified. Verification fails
+closed on missing/tampered files, unsafe paths, leftover absolute paths, or
+manifests whose pinned sources escape the bundle directory. See
+`docs/DATASET_BUNDLES.md` for the GUI workflow.
 
 ## Association status separation
 

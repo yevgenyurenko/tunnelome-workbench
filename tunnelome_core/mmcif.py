@@ -51,16 +51,9 @@ def _cif_tokens(line: str) -> list[str]:
     return tokens
 
 
-def parse_atom_site_loop(
-    path: str | Path, context: str | None = None
+def _parse_atom_site_lines(
+    lines: list[str], label: str
 ) -> tuple[list[str], list[list[str]]]:
-    """Return ``(column_names, rows)`` for the first mmCIF ``_atom_site`` loop."""
-    file_path = Path(path)
-    label = context or str(file_path)
-    try:
-        lines = file_path.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError as exc:
-        raise MMcifStructureError(f"{label}: cannot read mmCIF file: {exc}") from exc
     index = 0
     count = len(lines)
     while index < count:
@@ -94,6 +87,19 @@ def parse_atom_site_loop(
             continue
         index += 1
     raise MMcifStructureError(f"{label}: no _atom_site loop found")
+
+
+def parse_atom_site_loop(
+    path: str | Path, context: str | None = None
+) -> tuple[list[str], list[list[str]]]:
+    """Return ``(column_names, rows)`` for the first mmCIF ``_atom_site`` loop."""
+    file_path = Path(path)
+    label = context or str(file_path)
+    try:
+        text = file_path.read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        raise MMcifStructureError(f"{label}: cannot read mmCIF file: {exc}") from exc
+    return _parse_atom_site_lines(text.splitlines(), label)
 
 
 def read_mmcif_entry_id(path: str | Path, context: str | None = None) -> str:
@@ -130,16 +136,31 @@ def read_mmcif_atoms(
     chain_id: str | None = None,
     context: str | None = None,
 ) -> dict[tuple[object, ...], tuple[float, float, float]]:
-    """Read mmCIF ``ATOM`` records with the shared PDB-compatible atom key.
+    """Read mmCIF ``ATOM`` records with the shared PDB-compatible atom key."""
+    file_path = Path(path)
+    label = context or str(file_path)
+    try:
+        text = file_path.read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        raise MMcifStructureError(f"{label}: cannot read mmCIF file: {exc}") from exc
+    return read_mmcif_atoms_text(text, chain_id=chain_id, context=label)
+
+
+def read_mmcif_atoms_text(
+    text: str,
+    *,
+    chain_id: str | None = None,
+    context: str = "<mmcif-text>",
+) -> dict[tuple[object, ...], tuple[float, float, float]]:
+    """Read mmCIF ``ATOM`` records from already-decoded mmCIF text.
 
     Identity fields prefer author numbering (``auth_asym_id``, ``auth_atom_id``,
     ``auth_comp_id``, ``auth_seq_id``) because deposited PDB-format payloads
     (e.g. MOLE structure subsets) use author numbering. ``label_alt_id`` supplies
     the altloc and ``pdbx_PDB_ins_code`` the insertion code.
     """
-    file_path = Path(path)
-    label = context or str(file_path)
-    columns, rows = parse_atom_site_loop(file_path, label)
+    label = context
+    columns, rows = _parse_atom_site_lines(text.splitlines(), label)
     index = {name: position for position, name in enumerate(columns)}
     required = ("group_PDB", "Cartn_x", "Cartn_y", "Cartn_z")
     missing = [name for name in required if name not in index]

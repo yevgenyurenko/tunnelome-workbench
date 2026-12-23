@@ -211,7 +211,10 @@ def _prepare_alignment(manifest: dict[str, Any], base: Path) -> dict[str, Any]:
                 "MapSci member/log/PIR/matrix records establish shared alignment-run "
                 "membership and the derived reference_id. The final overprot_aligned "
                 "coordinates come from per-domain OverProt cealign rotation JSONs, "
-                "each verified against its own aligned structure on all chain-A ATOM "
+                "each verified against its own aligned structure on all atoms of the "
+                "domain chain_id (and, for cross-chain MOLE subsets, on all atoms of "
+                "the declared mole_structure_chain_id chain; missing or inconsistent "
+                "aligned-chain evidence is rejected) "
                 "records; common frame of the supplied final coordinates is then "
                 "checked directly by no-fit matched-C-alpha RMSD across members "
                 "(dataset-specific tolerance). MapSci matrices are never re-applied "
@@ -962,6 +965,40 @@ def _import_member(
         transform, original_atoms, aligned_atoms,
         options["atom_rms_tolerance"], options["atom_max_tolerance"],
     )
+    cross_chain_transform_association: dict[str, Any] | None = None
+    if mole_structure_chain_id != identity["chain_id"]:
+        # Task 09B-3 (audit P2-1): the declared MOLE subset chain must be
+        # covered by the same verified rigid transform as the domain chain.
+        # Missing or inconsistent aligned-chain evidence fails closed.
+        try:
+            aligned_subset_atoms = _structure_atoms(
+                sources["aligned_structure"].path,
+                mole_structure_chain_id,
+                f"{context}.aligned_structure",
+            )
+        except ValueError as exc:
+            raise ValueError(
+                f"{context}.aligned_structure: cross-chain transform coverage "
+                f"cannot be verified for declared mole_structure_chain_id "
+                f"{mole_structure_chain_id!r}: {exc}"
+            ) from exc
+        try:
+            cross_chain_transform_association = _verify_transform_association(
+                transform,
+                mole_original_atoms,
+                aligned_subset_atoms,
+                options["atom_rms_tolerance"],
+                options["atom_max_tolerance"],
+            )
+        except ValueError as exc:
+            raise ValueError(
+                f"{context}: cross-chain rigid-transform coverage failed for "
+                f"declared mole_structure_chain_id {mole_structure_chain_id!r}: {exc}"
+            ) from exc
+        cross_chain_transform_association["chain_id"] = mole_structure_chain_id
+        cross_chain_transform_association["chain_role"] = (
+            "declared_mole_structure_chain"
+        )
     tunnel_association = _verify_mole_tunnel(
         sources["mole_profile"], identity["tunnel_id"]
     )
@@ -1055,6 +1092,8 @@ def _import_member(
         "raw_qc_warnings": profile_warnings(raw),
         "transformed_qc_warnings": profile_warnings(transformed),
     }
+    if cross_chain_transform_association is not None:
+        common["cross_chain_transform_association"] = cross_chain_transform_association
     if classification_labels:
         common["classification_labels"] = classification_labels
     ensemble_member = {

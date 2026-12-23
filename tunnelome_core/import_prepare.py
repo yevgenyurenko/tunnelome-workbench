@@ -340,6 +340,7 @@ def _preflight_tunnel(
     *,
     association_policy: str,
     tolerances: dict[str, float],
+    cross_chain_cache: dict[tuple[str, ...], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Classify one tunnel candidate; returns manifest member + report record."""
     domain_id = domain["domain_id"]
@@ -397,6 +398,115 @@ def _preflight_tunnel(
                 else:
                     mole_structure_chain_id = observed_chain
 
+    cross_chain_coverage: dict[str, Any] | None = None
+    if mole_structure_chain_id is not None:
+        # Task 09B-3 (audit P2-1): the declared MOLE subset chain must be
+        # covered by the verified rigid transform R*p+t against the aligned
+        # structure; missing or inconsistent aligned-chain evidence blocks the
+        # tunnel (fail-closed, no silent cross-chain trust).
+        aligned_path = domain.get("aligned_path")
+        transform_path = domain.get("transform_path")
+        original_structure_path = domain.get("structure_path")
+        if original_structure_path is None or not Path(original_structure_path).is_file():
+            cross_chain_coverage = {
+                "domain_id": domain_id,
+                "chain_id": mole_structure_chain_id,
+                "residual_status": "missing_original_structure",
+                "shared_atom_keys": 0,
+                "rms_residual_angstrom": None,
+                "max_residual_angstrom": None,
+            }
+            blockers.append(
+                "cross_chain_transform_coverage_missing_original_structure:"
+                f"{mole_structure_chain_id}"
+            )
+        elif aligned_path is None or not Path(aligned_path).is_file():
+            cross_chain_coverage = {
+                "domain_id": domain_id,
+                "chain_id": mole_structure_chain_id,
+                "residual_status": "missing_aligned_structure",
+                "shared_atom_keys": 0,
+                "rms_residual_angstrom": None,
+                "max_residual_angstrom": None,
+            }
+            blockers.append(
+                "cross_chain_transform_coverage_missing_aligned_structure:"
+                f"{mole_structure_chain_id}"
+            )
+        elif transform_path is None or not Path(transform_path).is_file():
+            cross_chain_coverage = {
+                "domain_id": domain_id,
+                "chain_id": mole_structure_chain_id,
+                "residual_status": "missing_transform",
+                "shared_atom_keys": 0,
+                "rms_residual_angstrom": None,
+                "max_residual_angstrom": None,
+            }
+            blockers.append(
+                "cross_chain_transform_coverage_missing_transform:"
+                f"{mole_structure_chain_id}"
+            )
+        else:
+            cache_key = (
+                str(Path(original_structure_path).resolve()),
+                str(Path(aligned_path).resolve()),
+                str(Path(transform_path).resolve()),
+                mole_structure_chain_id,
+            )
+            if cross_chain_cache is not None and cache_key in cross_chain_cache:
+                cross_chain_coverage = dict(cross_chain_cache[cache_key])
+            else:
+                try:
+                    cross_chain_coverage = measure_transform_residuals(
+                        original_structure_path,
+                        aligned_path,
+                        transform_path,
+                        mole_structure_chain_id,
+                        f"{domain_id}:{mole_structure_chain_id}",
+                        None,
+                    )
+                except (OSError, ValueError) as exc:
+                    message = str(exc)
+                    status = (
+                        "missing_declared_chain_in_aligned_structure"
+                        if "no ATOM records for chain" in message
+                        else "error"
+                    )
+                    cross_chain_coverage = {
+                        "domain_id": domain_id,
+                        "chain_id": mole_structure_chain_id,
+                        "residual_status": status,
+                        "shared_atom_keys": 0,
+                        "rms_residual_angstrom": None,
+                        "max_residual_angstrom": None,
+                        "error": message,
+                    }
+                if cross_chain_cache is not None:
+                    cross_chain_cache[cache_key] = dict(cross_chain_coverage)
+            coverage_status = cross_chain_coverage.get("residual_status")
+            if coverage_status == "missing_declared_chain_in_aligned_structure":
+                blockers.append(
+                    "cross_chain_transform_coverage_missing_declared_chain:"
+                    f"{mole_structure_chain_id}"
+                )
+            elif coverage_status != "measured":
+                blockers.append(
+                    "cross_chain_transform_coverage_unverifiable:"
+                    f"{mole_structure_chain_id}:{coverage_status}"
+                )
+            else:
+                coverage_rms = cross_chain_coverage["rms_residual_angstrom"]
+                coverage_max = cross_chain_coverage["max_residual_angstrom"]
+                if (
+                    coverage_rms > tolerances["atom_rms_tolerance"]
+                    or coverage_max > tolerances["atom_max_tolerance"]
+                ):
+                    blockers.append(
+                        "cross_chain_transform_residual_exceeds_manifest_tolerance:"
+                        f"chain={mole_structure_chain_id},"
+                        f"rms={coverage_rms:.6f},max={coverage_max:.6f}"
+                    )
+
     if run_evidence_path is None and association_policy == ASSOCIATION_POLICY_REQUIRE_VERIFIED:
         blockers.append("missing_mole_run_evidence_for_require_verified_policy")
 
@@ -414,6 +524,7 @@ def _preflight_tunnel(
         "profile_points": profile_points,
         "mole_chains": mole_chains,
         "mole_structure_chain_id": mole_structure_chain_id,
+        "cross_chain_coverage": cross_chain_coverage,
         "blockers": blockers,
     }
     return _build_member_and_record(
@@ -504,6 +615,7 @@ def _build_member_and_record(
             else "curated_attested_only"
         ),
         "labels": labels_report,
+        "cross_chain_transform_coverage": state.get("cross_chain_coverage"),
         "pinned_source_count": len(sources),
     }
     return {"member": member, "record": record}
@@ -827,6 +939,18 @@ def prepare_dataset(
         )
     if not tolerance_basis.strip():
         raise ImportPreparationError("tolerance_basis must be a non-empty string")
+    non_default_tolerance_requested = (
+        float(atom_rms_tolerance) != DEFAULT_ATOM_RMS_TOLERANCE
+        or float(atom_max_tolerance) != DEFAULT_ATOM_MAX_TOLERANCE
+    )
+    if (
+        non_default_tolerance_requested
+        and tolerance_basis.strip() == DEFAULT_TOLERANCE_BASIS.strip()
+    ):
+        raise ImportPreparationError(
+            "non-default atom tolerances require an explicit --tolerance-basis "
+            "recording the measured selection-specific basis (audit P2-3)"
+        )
     note = cross_member_note or (
         "Dataset-specific direct no-fit matched-C-alpha RMSD reference QC; "
         "values chosen explicitly for this preparation and recorded in the "
@@ -845,6 +969,7 @@ def prepare_dataset(
         "atom_max_tolerance": float(atom_max_tolerance),
     }
     original_chain_cache: dict[Path, dict[str, int]] = {}
+    cross_chain_cache: dict[tuple[str, ...], dict[str, Any]] = {}
     member_specs: list[dict[str, Any]] = []
     records: list[dict[str, Any]] = []
     domain_reports: list[dict[str, Any]] = []
@@ -865,6 +990,7 @@ def prepare_dataset(
                 original_chains,
                 association_policy=association_policy,
                 tolerances=tolerances,
+                cross_chain_cache=cross_chain_cache,
             )
             member_specs.append(
                 {
@@ -1045,6 +1171,72 @@ def _build_manifest_and_report(
         tolerances["atom_rms_tolerance"] != DEFAULT_ATOM_RMS_TOLERANCE
         or tolerances["atom_max_tolerance"] != DEFAULT_ATOM_MAX_TOLERANCE
     )
+    selected_id_set = set(selected_ids)
+    selected_records = [
+        record for record in records if record["member_id"] in selected_id_set
+    ]
+    selected_domains = {record["domain_id"] for record in selected_records}
+    selection_measurements = [
+        domain_report["transform_measurement"]
+        for domain_report in domain_reports
+        if domain_report["domain_id"] in selected_domains
+        and domain_report.get("transform_measurement")
+        and domain_report["transform_measurement"].get("residual_status") == "measured"
+    ]
+    selection_max_rms = max(
+        (item["rms_residual_angstrom"] for item in selection_measurements), default=None
+    )
+    selection_max_max = max(
+        (item["max_residual_angstrom"] for item in selection_measurements), default=None
+    )
+    selection_envelope_within = (
+        None
+        if selection_max_rms is None or selection_max_max is None
+        else (
+            selection_max_rms <= tolerances["atom_rms_tolerance"]
+            and selection_max_max <= tolerances["atom_max_tolerance"]
+        )
+    )
+    selection_digest = hashlib.sha256(
+        json.dumps(
+            {
+                "schema_version": SCHEMA_VERSION,
+                "dataset_kind": context["dataset_kind"],
+                "ensemble_id": context["ensemble_id"],
+                "protein": context["protein"],
+                "selected_member_ids": selected_ids,
+                "atom_rms_tolerance": tolerances["atom_rms_tolerance"],
+                "atom_max_tolerance": tolerances["atom_max_tolerance"],
+                "cross_member_max_rmsd_angstrom": context["cross_member_max_rmsd"],
+                "cross_member_min_matched_residues": context["cross_member_min_matched"],
+                "layout": context["layout"],
+                "omit_start": context["omit_start"],
+                "start_boundary": context["start_boundary"],
+            },
+            sort_keys=True,
+            allow_nan=False,
+        ).encode("utf-8")
+    ).hexdigest()
+    cross_chain_rows = []
+    for record in records:
+        coverage = record.get("cross_chain_transform_coverage")
+        if not coverage:
+            continue
+        cross_chain_rows.append(
+            {
+                "member_id": record["member_id"],
+                "domain_id": record["domain_id"],
+                "chain_id": coverage.get("chain_id"),
+                "residual_status": coverage.get("residual_status"),
+                "shared_atom_keys": coverage.get("shared_atom_keys"),
+                "rms_residual_angstrom": coverage.get("rms_residual_angstrom"),
+                "max_residual_angstrom": coverage.get("max_residual_angstrom"),
+            }
+        )
+    selection_labeled = sum(1 for record in selected_records if record["labels"])
+    selection_cross_chain = sum(
+        1 for record in selected_records if record["cross_chain_mole_structure"]
+    )
     notes = [
         "Adapter is read-only: no coordinates, source units, tunnel identifiers or labels are modified, resampled or unit-converted.",
         "Raw Cartesian coordinates, stored MOLE distances and radii remain in the unverified source units of the source payloads.",
@@ -1055,6 +1247,9 @@ def _build_manifest_and_report(
         notes.append(
             "Non-default atom tolerances were requested explicitly; basis: "
             + context["tolerance_basis"]
+            + "; selection_digest="
+            + selection_digest
+            + " (re-measure and re-derive tolerances whenever the selected domain set changes)"
         )
     if context["association_policy"] == ASSOCIATION_POLICY_ALLOW_ATTESTED:
         notes.append(
@@ -1077,8 +1272,28 @@ def _build_manifest_and_report(
             "atom_max_tolerance": tolerances["atom_max_tolerance"],
             "basis": context["tolerance_basis"],
             "non_default": non_default_tolerances,
+            "basis_scope": "selection_specific",
+            "selection_digest": selection_digest,
+            "measured_selection_envelope": {
+                "selected_member_count": len(selected_ids),
+                "selected_domain_count": len(selected_domains),
+                "measured_selected_domain_count": len(selection_measurements),
+                "max_rms_residual_angstrom": selection_max_rms,
+                "max_max_residual_angstrom": selection_max_max,
+                "within_manifest_tolerances": selection_envelope_within,
+                "note": (
+                    "Measured R*p+t residuals for the selected domains only. "
+                    "Atom tolerances and cross-member thresholds are dataset/selection-specific; "
+                    "re-measure and re-derive them whenever the selected domain set changes."
+                ),
+            },
         },
         "inventory": {
+            "scope": "dataset_wide_discovery",
+            "scope_note": (
+                "Counts cover every discovered tunnel in the dataset root, not only the "
+                "selected manifest members; see selection_inventory for selection-level counts."
+            ),
             "structure_count": len({record["pdb_id"] for record in records}),
             "domain_count": len({record["domain_id"] for record in records}),
             "tunnel_count": len(records),
@@ -1104,14 +1319,62 @@ def _build_manifest_and_report(
             "max_max_residual_angstrom": max_max,
             "domains": residual_rows,
         },
+        "cross_chain_transform_coverage": {
+            "policy": (
+                "The declared mole_structure_chain_id is covered by the verified domain "
+                "rigid transform R*p+t against aligned-structure atoms of that declared "
+                "chain; missing or inconsistent aligned-chain evidence is a blocker "
+                "(audit P2-1, Task 09B-3)."
+            ),
+            "checked_tunnel_count": len(cross_chain_rows),
+            "measured_count": sum(
+                1 for row in cross_chain_rows if row["residual_status"] == "measured"
+            ),
+            "failed_count": sum(
+                1 for row in cross_chain_rows if row["residual_status"] != "measured"
+            ),
+            "rows": cross_chain_rows,
+        },
         "overprot_domains_without_tunnel_directory": discovery.get(
             "overprot_domains_without_tunnel_directory", []
         ),
         "excluded_profile_files": discovery.get("excluded_profile_files", {}),
         "selection": {
+            "scope": "selected_manifest_members",
             "filters": filters,
             "selected_member_count": len(selected_ids),
             "selected_member_ids": selected_ids,
+            "selected_structure_count": len(
+                {record["pdb_id"] for record in selected_records}
+            ),
+            "selected_domain_count": len(selected_domains),
+            "selected_labeled_member_count": selection_labeled,
+            "selected_cross_chain_member_count": selection_cross_chain,
+            "selected_expected_association": {
+                "independently_verified_possible": sum(
+                    1
+                    for record in selected_records
+                    if record["expected_association"] == "independently_verified_possible"
+                ),
+                "curated_attested_only": sum(
+                    1
+                    for record in selected_records
+                    if record["expected_association"] == "curated_attested_only"
+                ),
+            },
+            "selection_digest": selection_digest,
+        },
+        "selection_inventory": {
+            "scope": "selected_manifest_members",
+            "note": (
+                "Selection-level counts for the emitted manifest. The inventory block above "
+                "is dataset-wide discovery scope and may include unselected domains/tunnels."
+            ),
+            "structure_count": len({record["pdb_id"] for record in selected_records}),
+            "domain_count": len(selected_domains),
+            "tunnel_count": len(selected_ids),
+            "labeled_member_count": selection_labeled,
+            "cross_chain_mole_structure_count": selection_cross_chain,
         },
         "members": records,
         "incompatible": incompatible,
