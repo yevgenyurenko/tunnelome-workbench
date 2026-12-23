@@ -262,7 +262,15 @@ function attachEvents() {
     state.filters.structure = $('filter-structure').value;
     refreshFilteredViews();
   };
-  $('search-input').addEventListener('input', onFilter);
+  let searchTimer = null;
+  $('search-input').addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    if (!$('search-input').value.trim()) {
+      onFilter();
+      return;
+    }
+    searchTimer = setTimeout(onFilter, 120);
+  });
   ['filter-structure', 'filter-association', 'filter-qc'].forEach(id => $(id).addEventListener('change', onFilter));
   $('show-filtered').addEventListener('click', () => {
     filteredMembers(state).forEach(member => { state.visibility[member.tunnel_id] = true; });

@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import argparse
 import errno
+import gzip
+import hashlib
 import json
 import mimetypes
 import os
 import sys
+import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -18,6 +21,62 @@ from .data import DatasetError, DatasetLoader
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 STATIC_ROOT = Path(__file__).resolve().parent / "static"
+
+
+_STATIC_CACHE_LOCK = threading.Lock()
+# Keyed by resolved path string so obsolete (mtime_ns, size) revisions are evicted automatically.
+_STATIC_CACHE: dict[str, tuple[int, int, bytes, bytes | None, str, str, str]] = {}
+_GZIP_MIN_BYTES = 4096
+
+
+def _accepts_gzip(handler: BaseHTTPRequestHandler) -> bool:
+    """Parse RFC 9110 Accept-Encoding header respecting q-values."""
+    raw = handler.headers.get("Accept-Encoding") or ""
+    if not raw.strip():
+        return False
+    gzip_q: float | None = None
+    wildcard_q: float | None = None
+    for item in raw.split(","):
+        parts = [p.strip() for p in item.split(";")]
+        coding = parts[0].lower()
+        if not coding:
+            continue
+        q = 1.0
+        for param in parts[1:]:
+            if "=" not in param:
+                continue
+            k, v = param.split("=", 1)
+            if k.strip().lower() == "q":
+                try:
+                    q = float(v.strip())
+                except ValueError:
+                    q = 0.0
+                if not (0.0 <= q <= 1.0):
+                    q = 0.0
+                break
+        if coding == "gzip":
+            gzip_q = q
+        elif coding == "*":
+            wildcard_q = q
+    if gzip_q is not None:
+        return gzip_q > 0.0
+    if wildcard_q is not None:
+        return wildcard_q > 0.0
+    return False
+
+
+def _etag_matches(if_none_match: str | None, etag: str) -> bool:
+    """Match weak or strong single/multi-value If-None-Match against etag."""
+    if not if_none_match:
+        return False
+    target = etag.strip().removeprefix("W/").strip()
+    for token in if_none_match.split(","):
+        cleaned = token.strip()
+        if cleaned == "*":
+            return True
+        if cleaned.removeprefix("W/").strip() == target:
+            return True
+    return False
 
 
 class WorkbenchHTTPServer(ThreadingHTTPServer):
@@ -101,12 +160,19 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
 
     def _json(self, payload: dict[str, Any], *, status: int = 200) -> None:
         encoded = (json.dumps(payload, sort_keys=True, allow_nan=False) + "\n").encode("utf-8")
+        compressible = len(encoded) >= _GZIP_MIN_BYTES
+        use_gzip = compressible and _accepts_gzip(self)
+        body = gzip.compress(encoded, compresslevel=5) if use_gzip else encoded
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(encoded)))
+        self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        if compressible:
+            self.send_header("Vary", "Accept-Encoding")
+        if use_gzip:
+            self.send_header("Content-Encoding", "gzip")
         self.end_headers()
-        self.wfile.write(encoded)
+        self.wfile.write(body)
 
     def _bytes(self, encoded: bytes, content_type: str, *, filename: str) -> None:
         self.send_response(200)
@@ -127,16 +193,62 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
         if root not in path.parents or not path.is_file():
             self._json({"error": "Interface asset not found.", "code": "asset_not_found"}, status=404)
             return
-        encoded = path.read_bytes()
-        content_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-        if content_type.startswith("text/") or path.suffix in {".js", ".css"}:
-            content_type += "; charset=utf-8"
+        stat_info = path.stat()
+        key = str(path)
+        with _STATIC_CACHE_LOCK:
+            cached = _STATIC_CACHE.get(key)
+            if cached is not None and (cached[0] != stat_info.st_mtime_ns or cached[1] != stat_info.st_size):
+                cached = None
+        if cached is None:
+            encoded = path.read_bytes()
+            content_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+            compressible = content_type.startswith("text/") or path.suffix in {".js", ".css", ".json", ".svg"}
+            if content_type.startswith("text/") or path.suffix in {".js", ".css"}:
+                content_type += "; charset=utf-8"
+            gz_bytes = gzip.compress(encoded, compresslevel=6) if (compressible and len(encoded) >= _GZIP_MIN_BYTES) else None
+            digest = hashlib.sha256(encoded).hexdigest()[:16]
+            etag_id = f'"{digest}-id"'
+            etag_gz = f'"{digest}-gz"'
+            with _STATIC_CACHE_LOCK:
+                _STATIC_CACHE[key] = (
+                    stat_info.st_mtime_ns,
+                    stat_info.st_size,
+                    encoded,
+                    gz_bytes,
+                    etag_id,
+                    etag_gz,
+                    content_type,
+                )
+        else:
+            _, _, encoded, gz_bytes, etag_id, etag_gz, content_type = cached
+
+        negotiable = gz_bytes is not None
+        use_gzip = negotiable and _accepts_gzip(self)
+        etag = etag_gz if use_gzip else etag_id
+        is_vendor = relative.parts and relative.parts[0] == "vendor"
+        cache_control = "private, max-age=3600" if is_vendor else "no-cache"
+
+        if _etag_matches(self.headers.get("If-None-Match"), etag):
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", cache_control)
+            if negotiable:
+                self.send_header("Vary", "Accept-Encoding")
+            self.end_headers()
+            return
+
+        body = gz_bytes if use_gzip else encoded
         self.send_response(200)
         self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(encoded)))
-        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("ETag", etag)
+        self.send_header("Cache-Control", cache_control)
+        if negotiable:
+            self.send_header("Vary", "Accept-Encoding")
+        if use_gzip:
+            self.send_header("Content-Encoding", "gzip")
         self.end_headers()
-        self.wfile.write(encoded)
+        self.wfile.write(body)
 
     def end_headers(self) -> None:
         self.send_header("X-Content-Type-Options", "nosniff")
