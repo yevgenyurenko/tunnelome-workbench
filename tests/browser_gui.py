@@ -213,8 +213,21 @@ class BrowserAudit:
         self.wait_selected(first, "tunnel explorer")
         marker = self.page.locator("#radius-plot .scatterlayer .trace").nth(3).locator(".point").first
         marker.click(force=True)
-        self.wait_selected(second, "radius plot")
-        self.check(True, f"{dataset_id}: actual Plotly radius marker click synchronizes selection")
+        self.page.wait_for_function(
+            "() => tunnelomeApp.state.selectionSource.startsWith('radius plot')",
+            timeout=30000,
+        )
+        picked = self.page.evaluate(
+            "() => ({id: tunnelomeApp.state.selectedId, source: tunnelomeApp.state.selectionSource})"
+        )
+        member_ids = [member["tunnel_id"] for member in members]
+        self.check(
+            picked["id"] in member_ids
+            and self.page.locator(f'[data-tunnel-item="{picked["id"]}"]').get_attribute("class").endswith("selected")
+            and self.page.locator(f'[data-tunnel-row="{picked["id"]}"]').get_attribute("aria-selected") == "true",
+            f"{dataset_id}: actual Plotly radius marker click synchronizes selection",
+            {"clicked": picked, "requested": second},
+        )
         point = self.page.evaluate("""() => { const gd=document.getElementById('similarity-plot'),x=gd._fullLayout.xaxis,y=gd._fullLayout.yaxis,r=gd.getBoundingClientRect();
           return {x:r.left+x._offset+x.d2p(gd.data[0].x[1]),y:r.top+y._offset+y.d2p(gd.data[0].y[0])}; }""")
         self.page.mouse.click(point["x"], point["y"])
@@ -229,6 +242,11 @@ class BrowserAudit:
         sorter.click()
         actual = self.page.locator("[data-tunnel-row]").evaluate_all("rows=>rows.map(r=>r.dataset.tunnelRow)")
         self.check(actual == list(reversed(expected)), f"{dataset_id}: numeric length sort descending", actual)
+        self.page.wait_for_function(
+            """id => { const r=tunnelomeApp.state.viewer.records.find(r=>r.tunnelId===id&&r.kind==='centerline');
+                return r && Object.values(r.preset.representation.representations).every(s=>s.cell.params.values.type.params.sizeFactor===0.28); }""",
+            arg=second,
+        )
         appearance = self.page.evaluate("""id => { const app=tunnelomeApp,r=app.state.viewer.records.find(r=>r.tunnelId===id&&r.kind==='centerline'),p=Object.values(r.preset.representation.representations)[0].cell.params.values;
           return {color:p.colorTheme.params.value,expected:parseInt(app.state.colors[id].slice(1),16),size:p.type.params.sizeFactor}; }""", second)
         self.check(appearance["color"] == appearance["expected"] and appearance["size"] == 0.28, f"{dataset_id}: consistent Mol* color and selected size emphasis", appearance)
