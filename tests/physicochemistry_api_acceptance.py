@@ -7,16 +7,18 @@ import json
 import math
 import resource
 import statistics
+import sys
 import threading
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 
-from tunnelome_gui.data import DatasetLoader
-from tunnelome_gui.server import STATIC_ROOT, WorkbenchHTTPServer, WorkbenchRequestHandler
-
 REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT))
+
+from tunnelome_gui.data import DatasetLoader  # noqa: E402
+from tunnelome_gui.server import STATIC_ROOT, WorkbenchHTTPServer, WorkbenchRequestHandler  # noqa: E402
 
 
 def available_mib() -> int:

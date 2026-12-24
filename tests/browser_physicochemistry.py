@@ -5,16 +5,18 @@ import argparse
 import hashlib
 import json
 import os
+import sys
 import threading
 import time
 import urllib.request
 from pathlib import Path
 
-from playwright.sync_api import sync_playwright
-from tunnelome_gui.data import DatasetLoader
-from tunnelome_gui.server import STATIC_ROOT, WorkbenchHTTPServer, WorkbenchRequestHandler
-
 REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT))
+
+from playwright.sync_api import sync_playwright  # noqa: E402
+from tunnelome_gui.data import DatasetLoader  # noqa: E402
+from tunnelome_gui.server import STATIC_ROOT, WorkbenchHTTPServer, WorkbenchRequestHandler  # noqa: E402
 
 
 def available_mib() -> int:
