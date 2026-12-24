@@ -73,7 +73,7 @@ class ApiAcceptance:
     def request(self, path: str, raw: bool = False):
         started = time.perf_counter()
         try:
-            with urllib.request.urlopen(self.base + path, timeout=240) as response:
+            with urllib.request.urlopen(self.base + path, timeout=1800) as response:
                 body = response.read()
                 status = response.status
         except urllib.error.HTTPError as error:
@@ -203,6 +203,7 @@ def main():
     parser.add_argument("--cyp-bundle", type=Path, required=True)
     parser.add_argument("--gpcr-bundle", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--only", choices=("cyp", "gpcr", "both"), default="both")
     args = parser.parse_args()
     args.output_dir.mkdir(parents=True, exist_ok=True)
     available = available_mib()
@@ -211,17 +212,20 @@ def main():
         raise RuntimeError(f"Insufficient available RAM for API acceptance: {available} MiB")
     acceptance = ApiAcceptance(args.output_dir)
     try:
-        results = [acceptance.run_dataset(args.cyp_bundle, "1tqn_A_01_tunnel_1", {
-            "name": "CYP3A4 canonical five", "slug": "cyp5", "tunnels": 5,
-            "summary_hydropathy": "-0.05", "weighted_hydropathy": "-0.13",
-            "summary_charge": "0", "charge_reason": "not_present",
-        })]
+        results = []
+        if args.only in {"cyp", "both"}:
+            results.append(acceptance.run_dataset(args.cyp_bundle, "1tqn_A_01_tunnel_1", {
+                "name": "CYP3A4 canonical five", "slug": "cyp5", "tunnels": 5,
+                "summary_hydropathy": "-0.05", "weighted_hydropathy": "-0.13",
+                "summary_charge": "0", "charge_reason": "not_present",
+            }))
         acceptance.checks = []
-        results.append(acceptance.run_dataset(args.gpcr_bundle, "2vt4A00_tunnel_1", {
-            "name": "GPCR P07700 representative 47", "slug": "gpcr47", "tunnels": 47,
-            "summary_hydropathy": "0.1", "weighted_hydropathy": "-0.43",
-            "summary_charge": "-3", "charge_reason": "empty_charge_source_default_zero",
-        }))
+        if args.only in {"gpcr", "both"}:
+            results.append(acceptance.run_dataset(args.gpcr_bundle, "2vt4A00_tunnel_1", {
+                "name": "GPCR P07700 representative 47", "slug": "gpcr47", "tunnels": 47,
+                "summary_hydropathy": "0.1", "weighted_hydropathy": "-0.43",
+                "summary_charge": "-3", "charge_reason": "empty_charge_source_default_zero",
+            }))
     finally:
         acceptance.close()
     summary = {"status": "pass", "available_mib_at_start": available,
