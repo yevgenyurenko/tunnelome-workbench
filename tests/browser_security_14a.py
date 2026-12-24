@@ -3,17 +3,19 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 import tempfile
 import threading
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
 from tests.test_dataset_bundle import _prepared_manifest
 from tunnelome_core.dataset_bundle import create_bundle
 from tunnelome_gui.server import create_server
-
-ROOT = Path(__file__).resolve().parents[1]
 
 
 def available_mib() -> int:

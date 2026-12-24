@@ -6,11 +6,13 @@ import csv
 import hashlib
 import io
 import json
+import sys
 from pathlib import Path
 
-from tunnelome_gui.data import DatasetLoader
-
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from tunnelome_gui.data import DatasetLoader
 
 
 def available_mib() -> int:
