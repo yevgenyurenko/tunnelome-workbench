@@ -385,7 +385,7 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+            "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; "
             "img-src 'self' data: blob:; connect-src 'self'; font-src 'self' data:; "
             "worker-src 'self' blob:; child-src 'self' blob:; object-src 'none'; "
             "base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
