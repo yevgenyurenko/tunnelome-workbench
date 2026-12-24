@@ -348,15 +348,28 @@ def build_comparative_analysis(
     absolute_tolerance: float = DEFAULT_ABSOLUTE_TOLERANCE,
     relative_tolerance: float = DEFAULT_RELATIVE_TOLERANCE,
 ) -> dict[str, Any]:
-    """Build a deterministic comparative analysis for a validated ensemble.
+    """Strictly import an ensemble and build its unchanged geometry analysis."""
+    imported = import_ensemble(manifest_path)
+    return build_comparative_analysis_from_import(
+        imported,
+        absolute_tolerance=absolute_tolerance,
+        relative_tolerance=relative_tolerance,
+    )
 
-    The ensemble is imported strictly through ``import_ensemble``; any rejected
-    input rejects the complete comparative analysis. Profiles are compared only
-    as already transformed into the shared reference frame.
+
+def build_comparative_analysis_from_import(
+    imported: EnsembleImportResult,
+    *,
+    absolute_tolerance: float = DEFAULT_ABSOLUTE_TOLERANCE,
+    relative_tolerance: float = DEFAULT_RELATIVE_TOLERANCE,
+) -> dict[str, Any]:
+    """Build deterministic geometry output from an already validated import.
+
+    This cache-friendly internal boundary performs no I/O and does not alter the
+    public manifest-driven builder, scientific definitions, or exported bytes.
     """
     absolute = _validate_tolerance(absolute_tolerance, "absolute_tolerance")
     relative = _validate_tolerance(relative_tolerance, "relative_tolerance")
-    imported: EnsembleImportResult = import_ensemble(manifest_path)
     ensemble = imported.ensemble
     qc_report = imported.qc_report
     analysis_options = ensemble["analysis"]

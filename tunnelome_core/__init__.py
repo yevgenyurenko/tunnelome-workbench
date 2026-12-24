@@ -54,6 +54,14 @@ from .models import (
 )
 from .mole import MoleProfileError, parse_mole_profile, read_mole_profile
 from .qc import build_qc_report, profile_warnings
+from .physicochemistry import import_member_extension, read_mole_json, read_mole_xml, validate_member_extension
+from .physicochemistry_bundle import create_source_bundle, verify_source_bundle
+from .physicochemistry_export import write_physicochemistry_outputs
+from .physicochemistry_model import PhysicochemistryError
+from .physicochemistry_source import (
+    build_source_analysis, prepare_cyp3a4_source_dataset, prepare_gpcr_source_dataset,
+    prepare_ensemble_extension, prepare_gpcr_ensemble_extension,
+)
 from .transform import (
     DEFAULT_SOURCE_FRAME_NAME,
     DEFAULT_TARGET_FRAME_NAME,
@@ -104,6 +112,19 @@ __all__ = [
     "import_ensemble",
     "parse_mole_profile",
     "prepare_dataset",
+    "prepare_cyp3a4_source_dataset",
+    "prepare_gpcr_source_dataset",
+    "prepare_ensemble_extension",
+    "prepare_gpcr_ensemble_extension",
+    "build_source_analysis",
+    "create_source_bundle",
+    "import_member_extension",
+    "read_mole_json",
+    "read_mole_xml",
+    "validate_member_extension",
+    "verify_source_bundle",
+    "write_physicochemistry_outputs",
+    "PhysicochemistryError",
     "profile_warnings",
     "profiles_equivalent",
     "radius_statistics",

@@ -56,6 +56,35 @@
     <section class="panel selection-panel"><div class="panel-header"><div><p class="eyebrow">SYNCHRONIZED SELECTION</p><h2 id="selected-title">No tunnel selected</h2></div><span id="selected-color" class="selected-color"></span></div><dl id="selected-details"><div><dt>Status</dt><dd>Load a dataset to begin</dd></div></dl><button id="open-provenance" class="button secondary full" disabled>View scientific provenance</button></section>
   </aside>
 </main>
+<section id="pc-workspace" class="panel pc-workspace" aria-busy="false" aria-label="Physicochemistry workspace">
+  <div class="panel-header pc-workspace-header"><div><p class="eyebrow">ORIGINAL PHYSICOCHEMISTRY · SOURCE LEVEL</p><h2>Physicochemical profiles &amp; molecular context</h2></div>
+    <div class="pc-header-member"><span id="pc-member-title" class="selection-chip-light">No source selection</span></div>
+    <div class="pc-controls">
+      <label for="pc-property">Layer property<select id="pc-property" aria-label="Physicochemical layer property"></select></label>
+      <label for="pc-color-namespace">Mol* colour<select id="pc-color-namespace" aria-label="Property namespace used for tunnel colouring"><option value="palette">Tunnel palette</option><option value="summary">Original summary property</option><option value="layer_weighted">Layer-weighted property</option></select></label>
+    </div>
+  </div>
+  <div id="pc-color-legend" class="pc-color-legend">Categorical tunnel palette · geometry identity only</div>
+  <div id="pc-empty" class="pc-empty"><strong>No original physicochemistry extension</strong><p>Geometry, selection and legacy exports remain unchanged. Open a verified PC-extended prepared dataset to inspect original MOLE values.</p></div>
+  <div id="pc-content" hidden>
+    <div class="pc-overview">
+      <section class="pc-summary-panel" aria-label="Original and layer-weighted source summaries">
+        <div id="pc-summary-namespaces" class="pc-summary-namespaces"></div>
+        <div class="pc-scalar-card"><p id="pc-charge-note"></p><div><button id="pc-raw-charge" class="text-button" type="button">Inspect raw point Charge</button><button id="pc-open-provenance" class="text-button" type="button">Full source provenance</button></div></div>
+      </section>
+      <section class="pc-profile-panel" aria-label="Interactive longitudinal layer property profile">
+        <div id="pc-layer-plot" class="pc-layer-plot" aria-label="Layer property against original MOLE source Distance"></div>
+        <p class="axis-note">Disjoint [start,end) intervals · no smoothing/interpolation · ◆ zero-length layer · purple dotted = MOLE bottleneck layer · orange dash-dot = Workbench bottleneck point · grey × = unavailable, never zero</p>
+      </section>
+      <aside id="pc-layer-detail" class="pc-layer-detail" aria-label="Selected layer and residue information"><p class="muted">Select a layer row or plot point.</p></aside>
+    </div>
+    <section class="pc-table-section" aria-label="Layer property table">
+      <div class="pc-table-toolbar"><strong>Individual MOLE layers</strong><span id="pc-range-label" class="muted small"></span><div><button id="pc-page-prev" class="text-button" type="button">Previous</button><button id="pc-page-next" class="text-button" type="button">Next</button></div></div>
+      <div class="pc-table-wrap"><table id="pc-layer-table"><thead><tr><th>Layer</th><th>StartDistance <em>source units</em></th><th>EndDistance <em>source units</em></th><th>Raw property</th><th>Source flags</th><th>Residues</th><th>Points</th></tr></thead><tbody id="pc-layer-body"></tbody></table></div>
+    </section>
+    <div class="pc-export-row"><span>Separate deterministic original-value exports · raw lexemes + explicit missing reasons</span><div id="pc-export-links" class="export-links"></div></div>
+  </div>
+</section>
 <footer class="app-footer"><span>Read-only comparative geometry · no resampling or unit conversion</span><span>Mol* 4.18.0 &nbsp;·&nbsp; Plotly.js 2.35.3 &nbsp;·&nbsp; Python core</span></footer>
 <dialog id="info-dialog"><div class="dialog-header"><div><p class="eyebrow" id="dialog-eyebrow">SCIENTIFIC RECORD</p><h2 id="dialog-title">Provenance</h2></div><button id="close-dialog" class="icon-button" aria-label="Close dialog">×</button></div><div id="dialog-content" class="dialog-content"></div></dialog>
 <dialog id="open-dialog"><div class="dialog-header"><div><p class="eyebrow">PREPARED DATASET</p><h2 id="open-dialog-title">Open prepared dataset</h2></div><button id="close-open-dialog" class="icon-button" aria-label="Close open dataset dialog">×</button></div><div class="dialog-content"><p>Enter the absolute path of a prepared dataset bundle folder (containing <code>bundle.json</code> and <code>manifest.json</code> with relative SHA256-pinned sources). Every bundled file SHA256 is re-verified before the dataset loads; no command-line option is required.</p><label for="bundle-path" class="field-label">Bundle folder</label><input id="bundle-path" type="text" class="text-input" placeholder="/path/to/bundle" autocomplete="off" spellcheck="false"><div class="dialog-actions"><button id="open-bundle-submit" class="button primary" type="button">Open dataset</button><span id="open-bundle-status" class="muted small" role="status"></span></div></div></dialog>

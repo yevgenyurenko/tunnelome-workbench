@@ -45,6 +45,8 @@ python3 -m tunnelome_gui --port 8000
 
 The self-contained synthetic dataset loads by default. For an authorized, verified local CYP3A4 package, add `--cyp3a4-root /path/to/authorized_fixtures`. Genuine fixtures remain outside Git. The GUI is loopback-only, requires no Node.js/CDN, and uses the unchanged comparative core and schema 1.1 labels. It provides aligned Mol* structures, colored centerlines and bottlenecks, synchronized radius profiles/metrics/heatmap selection, per-tunnel visibility, sorting, provenance and QC.
 
+PC-extended prepared bundles additionally expose an original-value physicochemistry workspace: separate original/weighted summaries, exact-precision layer tables, interactive source-distance property profiles, synchronized layer/residue/Mol* selection, property-specific colouring and deterministic PC exports. Lazy hash-verified APIs and bounded caches preserve missingness and raw GPCR default-zero Charge masking without changing geometry or legacy exports. See [docs/GUI.md](docs/GUI.md#task-10-pc-c-original-physicochemistry-workspace) and [docs/PHYSICOCHEMISTRY.md](docs/PHYSICOCHEMISTRY.md).
+
 See [docs/GUI.md](docs/GUI.md) for controls, scientific/unit boundaries, genuine-data setup, and the optional real-browser Playwright audit. The packaged download-and-run demonstrator is described above (Task 07B).
 
 ## Reproducible Commands (Self-Contained Synthetic Example)

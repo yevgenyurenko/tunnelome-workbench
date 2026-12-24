@@ -107,3 +107,135 @@ export async function renderHeatmap(element, analysis, colors, selectedId, onPai
 export function pairDescription(result) {
   return `${result.rowId} ↔ ${result.columnId}: ${formatNumber(result.distance, 6)} Å · ${result.equivalent ? 'covered' : 'not covered'} at ${formatNumber(result.tolerance, 2)} Å`;
 }
+
+export const PC_MISSING_COLOR = '#87949a';
+const PC_DIVERGING = ['#2855a6', '#7ba7d7', '#f5f6f4', '#e6a35c', '#a43c35'];
+const PC_SEQUENTIAL = ['#e4f3ef', '#9bd2c6', '#42a496', '#087f7a', '#104c55'];
+
+export function propertyDomain(values, kind = 'sequential') {
+  const finite = values.filter(value => Number.isFinite(value));
+  if (!finite.length) return null;
+  let min = Math.min(...finite), max = Math.max(...finite);
+  if (kind === 'diverging' && min < 0 && max > 0) {
+    const extent = Math.max(Math.abs(min), Math.abs(max));
+    min = -extent; max = extent;
+  }
+  if (min === max) {
+    const delta = Math.abs(min || 1) * 0.05;
+    min -= delta; max += delta;
+  }
+  return { min, max, actualMin: Math.min(...finite), actualMax: Math.max(...finite), kind };
+}
+
+export function propertyColor(value, domain) {
+  if (!domain || !Number.isFinite(value)) return PC_MISSING_COLOR;
+  const palette = domain.kind === 'diverging' ? PC_DIVERGING : PC_SEQUENTIAL;
+  const fraction = Math.max(0, Math.min(1, (value - domain.min) / (domain.max - domain.min)));
+  const scaled = fraction * (palette.length - 1);
+  const lower = Math.floor(scaled), upper = Math.min(palette.length - 1, lower + 1);
+  const mix = scaled - lower;
+  const rgb = palette[lower].slice(1).match(/.{2}/g).map((token, index) => {
+    const a = parseInt(token, 16), b = parseInt(palette[upper].slice(1 + index * 2, 3 + index * 2), 16);
+    return Math.round(a + (b - a) * mix).toString(16).padStart(2, '0');
+  });
+  return `#${rgb.join('')}`;
+}
+
+function layerCustomdata(layer) {
+  const value = layer.value;
+  return [layer.layer_id, layer.source_index, value.raw ?? '—',
+    value.source_precision?.decimal_places ?? '—', value.missing_reason || 'available',
+    layer.residues.map(item => item.raw).join(' | ') || 'none',
+    layer.geometry.StartDistance.raw, layer.geometry.EndDistance.raw];
+}
+
+const LAYER_HOVER = '<b>Layer %{customdata[1]}</b> · %{customdata[0]}<br>Source interval [%{customdata[6]}, %{customdata[7]}) _source_units<br>Raw value %{customdata[2]} · precision %{customdata[3]} dp<br>Status %{customdata[4]}<br>Residues: %{customdata[5]}<extra></extra>';
+
+export async function renderLayerPropertyPlot(element, payload, scalar, selectedLayerId, onSelect) {
+  if (!window.Plotly) throw new Error('Plotly.js did not load. Check the vendored distribution and reload.');
+  const available = payload.layers.filter(layer => Number.isFinite(layer.value.value));
+  const missing = payload.layers.filter(layer => !Number.isFinite(layer.value.value));
+  const domain = propertyDomain(available.map(layer => layer.value.value), payload.property.legend_scale);
+  const x = [], y = [], customdata = [];
+  for (const layer of available) {
+    const start = layer.geometry.StartDistance.value, end = layer.geometry.EndDistance.value;
+    const data = layerCustomdata(layer);
+    x.push(start, end, null); y.push(layer.value.value, layer.value.value, null);
+    customdata.push(data, data, null);
+  }
+  const colorscale = payload.property.legend_scale === 'diverging'
+    ? [[0, '#2855a6'], [0.25, '#7ba7d7'], [0.5, '#f5f6f4'], [0.75, '#e6a35c'], [1, '#a43c35']]
+    : [[0, '#e4f3ef'], [0.25, '#9bd2c6'], [0.5, '#42a496'], [0.75, '#087f7a'], [1, '#104c55']];
+  const traces = [{
+    type: 'scatter', mode: 'lines', x, y, customdata, name: 'Source intervals',
+    line: { color: '#287f7b', width: 2 }, connectgaps: false, hovertemplate: LAYER_HOVER,
+  }];
+  if (available.length) {
+    traces.push({
+      type: 'scatter', mode: 'markers', name: payload.property.name,
+      x: available.map(layer => (layer.geometry.StartDistance.value + layer.geometry.EndDistance.value) / 2),
+      y: available.map(layer => layer.value.value), customdata: available.map(layerCustomdata),
+      marker: {
+        color: available.map(layer => layer.value.value), colorscale,
+        cmin: domain.min, cmax: domain.max, size: available.map(layer => layer.zero_length ? 10 : 7),
+        symbol: available.map(layer => layer.zero_length ? 'diamond' : 'circle'),
+        line: { color: '#fff', width: 0.8 },
+        colorbar: { title: { text: payload.property.name, side: 'top' }, thickness: 10, len: 0.72, tickfont: { size: 9 } },
+      }, hovertemplate: LAYER_HOVER,
+    });
+  }
+  if (missing.length) traces.push({
+    type: 'scatter', mode: 'markers', name: 'Unavailable (not zero)', yaxis: 'y2',
+    x: missing.map(layer => (layer.geometry.StartDistance.value + layer.geometry.EndDistance.value) / 2),
+    y: missing.map(() => 0.5), customdata: missing.map(layerCustomdata),
+    marker: { color: PC_MISSING_COLOR, size: 10, symbol: 'x-thin', line: { width: 2 } },
+    hovertemplate: LAYER_HOVER,
+  });
+  const unmapped = (scalar?.points || []).filter(point => point.mapping_missing_reason);
+  if (unmapped.length) traces.push({
+    type: 'scatter', mode: 'markers', name: 'Unmapped / tail', yaxis: 'y2',
+    x: unmapped.map(point => point.source_distance.value), y: unmapped.map(() => 0.5),
+    customdata: unmapped.map(point => [point.point_id, point.source_index, '—', '—', point.mapping_missing_reason,
+      'not a fabricated layer', point.source_distance.raw, point.source_distance.raw]),
+    marker: { color: '#b26624', size: 9, symbol: 'triangle-down' }, hovertemplate: LAYER_HOVER,
+  });
+  const shapes = [];
+  for (const layer of payload.layers) {
+    if (layer.flags.Bottleneck.effective_value) shapes.push({
+      type: 'line', x0: layer.geometry.StartDistance.value, x1: layer.geometry.StartDistance.value,
+      y0: 0, y1: 1, yref: 'paper', line: { color: '#6941a5', width: 1.2, dash: 'dot' },
+    });
+  }
+  for (const point of scalar?.points || []) {
+    if (point.workbench_bottleneck) shapes.push({
+      type: 'line', x0: point.source_distance.value, x1: point.source_distance.value,
+      y0: 0, y1: 1, yref: 'paper', line: { color: '#d78b28', width: 1.5, dash: 'dashdot' },
+    });
+  }
+  const selected = payload.layers.find(layer => layer.layer_id === selectedLayerId);
+  if (selected) {
+    const start = selected.geometry.StartDistance.value, end = selected.geometry.EndDistance.value;
+    shapes.push(selected.zero_length ? {
+      type: 'line', x0: start, x1: end, y0: 0, y1: 1, yref: 'paper',
+      line: { color: '#102d3a', width: 2.5 },
+    } : {
+      type: 'rect', x0: start, x1: end, y0: 0, y1: 1, yref: 'paper',
+      fillcolor: 'rgba(8,127,122,.09)', line: { color: '#087f7a', width: 1.4 }, layer: 'below',
+    });
+  }
+  const layout = {
+    font: FONT, paper_bgcolor: '#fff', plot_bgcolor: '#fff', showlegend: Boolean(missing.length || unmapped.length),
+    legend: { orientation: 'h', x: 0, y: 1.12, font: { size: 9 } }, shapes,
+    margin: { l: 64, r: 68, t: 24, b: 54 }, hovermode: 'closest',
+    xaxis: { title: { text: 'MOLE source Distance (_source_units)', font: { size: 10 } }, gridcolor: '#edf1f2', zeroline: false },
+    yaxis: { title: { text: `${payload.property.name} · ${payload.property.unit}`, font: { size: 9 } },
+      gridcolor: '#e6edef', zeroline: false, domain: [0, 0.9] },
+    yaxis2: { visible: false, range: [0, 1], overlaying: 'y', domain: [0.93, 1] },
+  };
+  await window.Plotly.react(element, traces, layout, CONFIG);
+  element.removeAllListeners('plotly_click');
+  element.on('plotly_click', event => {
+    const layerId = event.points?.[0]?.customdata?.[0];
+    if (layerId && payload.layers.some(layer => layer.layer_id === layerId)) onSelect(layerId, 'layer property plot');
+  });
+}

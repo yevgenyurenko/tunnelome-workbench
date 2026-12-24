@@ -16,6 +16,7 @@ tunnelome-ensemble = "tunnelome_core.ensemble_cli:main"
 tunnelome-comparative = "tunnelome_core.comparative_cli:main"
 tunnelome-import-prepare = "tunnelome_core.import_prepare:main"
 tunnelome-dataset-bundle = "tunnelome_core.dataset_bundle:main"
+tunnelome-physicochemistry = "tunnelome_core.physicochemistry_cli:main"
 
 [tool.setuptools.packages.find]
 include = ["tunnelome_core*"]

@@ -106,7 +106,14 @@ def _absolute_path_strings(
             found.extend(_absolute_path_strings(item, f"{pointer}[{index}]"))
     elif isinstance(node, str):
         value = node.strip()
-        if _ABSOLUTE_PATH_RE.match(value) and not value.startswith("//"):
+        # This reviewed MOLE JSON Pointer is scientific syntax, not a local path.
+        is_config_pointer = pointer.endswith(".physicochemistry.config.source_pointer") and value == "/Config"
+        is_tunnel_pointer = pointer.endswith(".physicochemistry.source_semantics.source_selector") and (
+            re.fullmatch(r"/Channels/Tunnels/[0-9]+", value) is not None
+            or re.fullmatch(r"/Tunnels/Tunnel\[@Id='[1-9][0-9]*'\]", value) is not None
+        )
+        if not (is_config_pointer or is_tunnel_pointer) \
+                and _ABSOLUTE_PATH_RE.match(value) and not value.startswith("//"):
             found.append((pointer, node))
     return found
 
@@ -494,6 +501,15 @@ def verify_bundle(bundle_dir: str | Path) -> dict[str, Any]:
     if not isinstance(files, list) or not files:
         raise DatasetBundleError("dataset bundle index lists no files")
     seen: set[str] = set()
+    # Index entries and manifest pins reference the same files. Verify every
+    # distinct file once per call, while still checking every declared digest.
+    verified_hashes: dict[Path, str] = {}
+
+    def actual_hash(path: Path) -> str:
+        if path not in verified_hashes:
+            verified_hashes[path] = _sha256_file(path)
+        return verified_hashes[path]
+
     total_bytes = 0
     for entry in files:
         if not isinstance(entry, dict):
@@ -524,7 +540,7 @@ def verify_bundle(bundle_dir: str | Path) -> dict[str, Any]:
             )
         if not resolved.is_file():
             raise DatasetBundleError(f"dataset bundle file is missing: {relative_raw}")
-        actual = _sha256_file(resolved)
+        actual = actual_hash(resolved)
         if actual != digest:
             raise DatasetBundleError(
                 f"dataset bundle file hash mismatch for {relative_raw}: "
@@ -548,7 +564,7 @@ def verify_bundle(bundle_dir: str | Path) -> dict[str, Any]:
             "dataset bundle manifest is not listed in the file index"
         )
     manifest_path = root / BUNDLE_MANIFEST_NAME
-    manifest_sha = _sha256_file(manifest_path)
+    manifest_sha = actual_hash(manifest_path)
     if manifest_entry.get("sha256") != manifest_sha:
         raise DatasetBundleError(
             "dataset bundle manifest hash does not match the bundle index"
@@ -572,7 +588,7 @@ def verify_bundle(bundle_dir: str | Path) -> dict[str, Any]:
             raise DatasetBundleError(
                 f"dataset bundle manifest source is missing at {pointer}: {declared_path}"
             )
-        actual = _sha256_file(resolved)
+        actual = actual_hash(resolved)
         if actual != source["sha256"].strip().lower():
             raise DatasetBundleError(
                 f"dataset bundle manifest source hash mismatch at {pointer}: {declared_path}"

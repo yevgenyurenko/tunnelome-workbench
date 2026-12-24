@@ -13,7 +13,7 @@ import json
 import math
 import os
 import re
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +21,7 @@ from .analysis import calculate_bottleneck
 from .mmcif import read_mmcif_atoms, read_mmcif_entry_id
 from .models import FrameIdentity, TunnelProfile
 from .mole import read_mole_profile
+from .physicochemistry import import_member_extension
 from .qc import profile_warnings
 from .transform import (
     DEFAULT_SOURCE_FRAME_NAME,
@@ -55,6 +56,21 @@ _RUN_EVIDENCE_RADIUS_TOLERANCE = 0.0055
 MMCIF_STRUCTURE_SUFFIXES = (".cif", ".mmcif")
 
 
+def _is_content_addressed_pc_payload(reference: dict[str, Any], _base: Path) -> bool:
+    """Recognize only verified-bundle-style normalized payload locations.
+
+    Every member still undergoes independent primary-source consistency before
+    this deduplicated reference is accepted. Ordinary shared member payloads
+    remain rejected outside a content-addressed dataset bundle.
+    """
+    declared = reference.get("path")
+    digest = reference.get("sha256")
+    if not isinstance(declared, str) or not isinstance(digest, str):
+        return False
+    match = re.fullmatch(r"sources/([0-9a-f]{2})/([0-9a-f]{16})/[^/]+", declared)
+    return bool(match and digest.startswith(match.group(2)) and match.group(1) == match.group(2)[:2])
+
+
 class EnsembleImportError(ValueError):
     """Raised for invalid manifests or members; carries structured QC evidence."""
 
@@ -71,6 +87,7 @@ class EnsembleImportResult:
     qc_report: dict[str, Any]
     raw_profiles: dict[str, TunnelProfile]
     transformed_profiles: dict[str, TunnelProfile]
+    physicochemistry_members: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1315,6 +1332,8 @@ def import_ensemble(manifest_path: str | Path) -> EnsembleImportResult:
     ensemble_members: list[dict[str, Any]] = []
     raw_profiles: dict[str, TunnelProfile] = {}
     transformed_profiles: dict[str, TunnelProfile] = {}
+    physicochemistry_members: dict[str, dict[str, Any]] = {}
+    normalized_owners: dict[tuple[str, str], str] = {}
     ca_maps: dict[str, dict[tuple[Any, ...], tuple[float, float, float]]] = {}
     seen_member_ids: set[str] = set()
     seen_identities: set[tuple[str, str, str, str]] = set()
@@ -1337,6 +1356,21 @@ def import_ensemble(manifest_path: str | Path) -> EnsembleImportResult:
             ensemble_member, qc_member, raw, transformed, reference_ca = _import_member(
                 member, index, path.resolve().parent, run, options, required_text, policy
             )
+            extension = import_member_extension(member, path.resolve().parent)
+            if extension is not None:
+                for kind in ("layer_collection", "profile"):
+                    reference = extension[kind]
+                    if isinstance(reference, dict) and "path" in reference:
+                        owner_key = (kind, reference["path"])
+                        previous = normalized_owners.get(owner_key)
+                        if previous is not None and previous != member_id \
+                                and not _is_content_addressed_pc_payload(reference, path.resolve().parent):
+                            raise ValueError(
+                                f"member-specific normalized {kind} payload is reused by "
+                                f"{previous} and {member_id}"
+                            )
+                        normalized_owners[owner_key] = member_id
+                physicochemistry_members[member_id] = extension
         except (OSError, ValueError) as exc:
             report["rejected_inputs"].append(
                 {
@@ -1434,4 +1468,6 @@ def import_ensemble(manifest_path: str | Path) -> EnsembleImportResult:
         },
         "members": ensemble_members,
     }
-    return EnsembleImportResult(ensemble, report, raw_profiles, transformed_profiles)
+    return EnsembleImportResult(
+        ensemble, report, raw_profiles, transformed_profiles, physicochemistry_members
+    )

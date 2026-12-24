@@ -112,3 +112,33 @@ All scientific algorithms and QC acceptance rules are unchanged. Task 09B-1 benc
 - **Classification labels and chain identity.** Attested external classification labels (e.g. channel_sorter `s`, `NO`, `e`, `b`) are shown as chips in the explorer, as a **Labels** column in the tunnel metrics table, in the synchronized selection panel and in the provenance/QC dialogs (with pinned source path, SHA256 and the "attested, not biologically verified" note). An **All labels / Labeled / Unlabeled / `<label>`** filter is available. Cross-chain members show their declared **MOLE subset chain** (`mole_structure_chain_id`).
 - **QC and provenance.** The Dataset QC dialog adds classification counts, the number of cross-chain declared subsets, structure formats, bundle metadata (bundle id, manifest SHA256, file count, strict import validation status), and the selection-specific atom tolerance basis + selection digest recorded by the adapter. The provenance dialog shows classification label evidence and the cross-chain transform-coverage policy.
 - **Scientific rules unchanged.** Default QC thresholds, source units, comparison algorithms and deterministic schema 1.1 exports are unchanged; GUI exports remain byte-identical to the unchanged core exporter.
+
+## Task 10-PC-C original physicochemistry workspace
+
+Open a PC-extended prepared dataset with **Open prepared dataset…**. The lower **Physicochemical profiles & molecular context** workspace provides:
+
+- separate **Original MOLE summary (`Tunnel.Properties`)**, **layer-weighted (`LayerWeightedProperties`)**, individual-layer and named-scalar views, with raw source lexemes, semantic unit IDs, source-lexeme precision and explicit missing reasons;
+- property selection, disjoint source-distance layer intervals, half-open boundary/terminal rules, zero-length markers, MOLE bottleneck-layer flags, distinct Workbench bottleneck points, residue tokens/roles and stable tunnel/layer/point identities;
+- synchronized layer-table, Plotly and Mol* centerline-point selection, plus optional original-summary or layer-weighted property colouring with property-specific legends and grey unavailable values (never zero);
+- full four-axis provenance and deterministic `physicochemistry_source.json`, summary/layer/scalar CSV downloads. The original six geometry exports and their routes are unchanged.
+
+MOLE `Distance`, `StartDistance` and `EndDistance` always use `_source_units` and determine layer ownership. Cartesian geometric arc length in ångströms is a separate display field and never controls mapping. Missing, gap, head and tail values are not interpolated, extrapolated, snapped or replaced by zero. GPCR raw default-zero point Charge is inspectable only as provenance; analytical values remain null with `empty_charge_source_default_zero` and cannot be selected as a colour scale. Valid summary/layer Charge is not masked and is not electrostatic potential.
+
+Source-value and aligned-geometry eligibility remain independent. No aligned comparative property statistics, biological inference, unit conversion, new MOLE calculation or Task D analysis is performed.
+
+### Lazy API and integrity
+
+Routes below `/api/datasets/<dataset_id>/physicochemistry` are:
+
+```text
+/<member_id>/summary
+/<member_id>/layers?property=Hydropathy&start=0&limit=500
+/<member_id>/scalar-fields/mole:Charge?view=analytical&start=0&limit=5000
+/exports/<filename>
+```
+
+Layer responses are capped at 2,000 rows and scalar responses at 10,000 points. Unknown members/properties/fields and invalid ranges fail closed. Bundle verification precedes every bundle cache hit; each lazy payload read rechecks its pinned SHA256. Thread-safe byte-accounted LRU caches default to four PC datasets, 256 MiB total, 128 MiB per dataset and 16 MiB per series; geometry uses a separate eight-entry/256 MiB bound. Oversized objects bypass the cache. Five tolerance variants reuse the same verified PC generation and do not refetch layer/profile data in the browser.
+
+### Acceptance utilities
+
+The self-contained GUI/API/cache regressions are in `tests/test_physicochemistry_gui.py`. Genuine sequential API and browser harnesses are `tests/physicochemistry_api_acceptance.py` and `tests/browser_physicochemistry.py`; they accept explicit authorized bundle paths and an output directory. Browser execution requires Playwright only in an isolated test environment, runs CYP3A4 then bounded representative GPCR sequentially, checks at least 4096 MiB available before each launch, and records an explicit blocked result instead of launching when memory is insufficient. No full 112/489 preparation suite is needed for Task C acceptance.

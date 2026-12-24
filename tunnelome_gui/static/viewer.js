@@ -13,6 +13,8 @@ export class MolecularViewport {
     this.structureMeta = new Map();
     this.getStructure = null;
     this.selectedTunnelId = null;
+    this.selectedLayerId = null;
+    this.selectedLayerLoci = null;
     this.backgroundError = null;
     this.proteinsReady = Promise.resolve();
     this.loadGeneration = 0;
@@ -39,7 +41,7 @@ export class MolecularViewport {
         const tunnelId = candidates.includes(this.selectedTunnelId) ? this.selectedTunnelId : candidates[0];
         if (tunnelId) this.onSelect(tunnelId, '3D viewer');
       } else {
-        this.onSelect(record.tunnelId, '3D viewer');
+        this.onSelect(record.tunnelId, '3D viewer', { pointIndex: this.pointIndexFromLoci(loci) });
       }
     });
   }
@@ -80,6 +82,8 @@ export class MolecularViewport {
     this.structureMeta = new Map((payload.structures || []).map(item => [item.structure_id, item]));
     this.getStructure = options.getStructure || null;
     this.selectedTunnelId = options.selectedId || null;
+    this.selectedLayerId = null;
+    this.selectedLayerLoci = null;
     this.backgroundError = null;
     const associations = payload.structure_associations || {};
     for (const member of payload.analysis.members) {
@@ -257,6 +261,14 @@ export class MolecularViewport {
     visit(rootRef);
   }
 
+  pointIndexFromLoci(loci) {
+    const first = loci?.elements?.[0];
+    if (!first) return null;
+    const indices = first.indices;
+    const offset = typeof indices?.getAt === 'function' ? indices.getAt(0) : indices?.[0];
+    return Number.isInteger(offset) ? first.unit.elements[offset] : null;
+  }
+
   lociFor(tunnelId) {
     const record = this.records.find(item => item.tunnelId === tunnelId && item.kind === 'centerline');
     if (!record) return null;
@@ -265,9 +277,48 @@ export class MolecularViewport {
     return { kind: 'element-loci', structure, elements };
   }
 
+  lociForPoints(tunnelId, pointIndices) {
+    const record = this.records.find(item => item.tunnelId === tunnelId && item.kind === 'centerline');
+    if (!record) return null;
+    const wanted = new Set(pointIndices);
+    const elements = record.structureData.units.map(unit => ({
+      unit, indices: unit.elements.filter(element => wanted.has(element)),
+    })).filter(item => item.indices.length);
+    return elements.length ? { kind: 'element-loci', structure: record.structureData, elements } : null;
+  }
+
+  async selectLayer(tunnelId, pointIndices, layerId) {
+    this.selectedLayerId = layerId;
+    this.selectedLayerLoci = this.lociForPoints(tunnelId, pointIndices);
+    this.plugin?.managers.interactivity.lociSelects.deselectAll();
+    if (this.selectedLayerLoci) {
+      this.plugin.managers.interactivity.lociSelects.select({ loci: this.selectedLayerLoci });
+    }
+    return this.selectedLayerLoci !== null;
+  }
+
+  async setTunnelColors(colors) {
+    const updates = [];
+    for (const record of this.records) {
+      if (record.kind !== 'centerline') continue;
+      const value = hexToInt(colors[record.tunnelId] || '#87949a');
+      for (const selector of Object.values(record.preset.representation?.representations || {})) {
+        const values = selector.cell?.params?.values;
+        if (!values?.colorTheme?.params || values.colorTheme.params.value === value) continue;
+        const params = { ...values, colorTheme: { ...values.colorTheme,
+          params: { ...values.colorTheme.params, value } } };
+        updates.push(this.plugin.state.data.build().to(selector).update(params).commit());
+      }
+    }
+    await Promise.all(updates);
+    for (const item of this.sceneManifest) item.propertyColor = colors[item.tunnelId] || '#87949a';
+  }
+
   async select(tunnelId) {
     if (!this.plugin) return;
     this.selectedTunnelId = tunnelId;
+    this.selectedLayerId = null;
+    this.selectedLayerLoci = null;
     const structureId = this.memberStructure.get(tunnelId);
     if (structureId && !this.proteinByStructure.has(structureId)) {
       try {

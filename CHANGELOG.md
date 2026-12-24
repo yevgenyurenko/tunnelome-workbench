@@ -2,6 +2,32 @@
 
 All notable changes to Tunnelome Workbench are documented in this file.
 
+## [Unreleased — Task 10-PC-C] - 2026-12-24 (isolated branch `task/10-pc-c-physicochemistry-gui`)
+
+### Added
+- Polished original-value physicochemistry workspace with separate original/weighted summaries, raw precision/unit/missingness displays, interactive source-distance layer profiles, residue details, stable layer selection and property-specific Mol* colouring.
+- Lazy member summary, bounded layer/scalar range and deterministic PC export API routes; synchronized table/Plotly/Mol* tunnel/layer selection and genuine CYP3A4/GPCR acceptance harnesses.
+- Thread-safe byte-accounted bounded PC/geometry caches, verified bundle reuse across tolerance variants, per-read payload hash checks, client request deduplication and API/interaction/memory benchmarks.
+
+### Fixed
+- Representative-manifest run-evidence SHA256 is now compared with the actual pinned run-evidence payload rather than checking membership alone.
+- MOLE XML/JSON scientific selectors are distinguished from filesystem paths during ensemble bundling. Independently validated identical normalized values may share content-addressed bundle bytes without weakening non-bundle reuse rejection.
+
+### Unchanged / deferred
+- Legacy geometry algorithms, defaults, schemas, numerical arrays and six comparative exports remain unchanged. No aligned comparative property statistics, Task D implementation, new MOLE calculation, installer build, main merge or public push.
+
+## [Unreleased — Task 10-PC-B] - 2026-12-23 (isolated branch `task/10-pc-b-original-value-import`)
+
+### Added
+- Core-only original-value MOLE XML/JSON adapters with strict Decimal/raw/value/precision/unit/missingness validation and closed extension/source schema `1.0` versions.
+- Independent CYP3A4/GPCR source-level preparation and analysis with representative-manifest, source-integrity, geometric-association and full-run provenance separation (47 representative plus 442 full-run-only GPCR records).
+- Separate summary, layer-weighted, layer and named-scalar namespaces; raw default-zero GPCR Charge retained while analytical values are null with `empty_charge_source_default_zero`.
+- Decimal layer mapping, signed/backbone residue identity, deterministic PC exports, relocatable source bundles and optional backward-compatible ensemble member extensions.
+- `docs/PHYSICOCHEMISTRY.md`, `tunnelome-physicochemistry` CLI and self-contained/genuine acceptance tests.
+
+### Deferred / unchanged
+- GUI, HTTP property endpoints, GUI cache refactoring, GUI C-07 tests and aligned comparative statistics are deferred. Existing geometry algorithms, QC defaults, schema 1.1 exports and legacy output files are unchanged. No MOLE calculation, installer build, main merge or public push.
+
 ## [Unreleased — Task 09B-3] - 2026-12-23 (isolated branch `task/09b3-integration`)
 
 Integrated collaborator-preview candidate combining the reviewed 09B-1 scalable GUI (`b0ffb23`), the reviewed 09B-2A scientific import adapter (`a43989f`) and the recovered/verified 09B-1P/09B-1P-F HTTP performance corrections (`3a0bc09`, `c986641`) on one isolated branch. Scientific algorithms, source units and default QC thresholds are unchanged; no merge into `main`, no release, no installer rebuild.
