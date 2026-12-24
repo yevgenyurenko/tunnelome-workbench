@@ -199,7 +199,7 @@ class BrowserAcceptance:
             self.check("Independent eligibility axes" in provenance and "source-lexeme" in provenance
                        and "SOURCE PROVENANCE" in page.locator("#dialog-eyebrow").inner_text(),
                        "provenance dialog exposes eligibility and precision")
-            page.screenshot(path=str(self.output_dir / f"10PCC_{slug}_Provenance.png"), full_page=True)
+            page.screenshot(path=str(self.output_dir / f"14A_{slug}_Provenance.png"), full_page=True)
             page.click("#close-dialog")
             page.click("#pc-raw-charge")
             page.wait_for_function("() => document.getElementById('info-dialog').open && document.getElementById('dialog-eyebrow').textContent.includes('PROVENANCE-ONLY')")
@@ -220,7 +220,7 @@ class BrowserAcceptance:
                        "actual browser export contains separate exact namespaces")
             page.select_option("#pc-property", "Hydropathy")
             page.wait_for_function("() => tunnelomeApp.physicochemistry.layers.property.name==='Hydropathy'")
-            page.screenshot(path=str(self.output_dir / f"10PCC_{slug}_Physicochemistry.png"), full_page=True)
+            page.screenshot(path=str(self.output_dir / f"14A_{slug}_Physicochemistry.png"), full_page=True)
             self.check(all(url.startswith(self.base) or url.startswith(("data:", "blob:")) for url in self.requests),
                        "offline-capable operation uses only loopback/vendored resources")
             self.check(not self.console_errors, "no browser, JavaScript or WebGL errors", self.console_errors)
@@ -232,7 +232,7 @@ class BrowserAcceptance:
             evidence = {"dataset": self.current, "dataset_id": dataset_id, "status": "pass",
                         "checks": self.checks, "metrics": metrics, "requests": self.requests,
                         "download_sha256": hashlib.sha256(body).hexdigest(),
-                        "screenshots": [f"10PCC_{slug}_Physicochemistry.png", f"10PCC_{slug}_Provenance.png"]}
+                        "screenshots": [f"14A_{slug}_Physicochemistry.png", f"14A_{slug}_Provenance.png"]}
             (self.output_dir / f"{slug}_browser.json").write_text(json.dumps(evidence, indent=2) + "\n")
             return evidence
         finally:

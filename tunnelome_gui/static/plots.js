@@ -97,7 +97,10 @@ export async function renderHeatmap(element, analysis, colors, selectedId, onPai
     const pair = pairwise.pairs.find(item => (item.tunnel_a === rowId && item.tunnel_b === columnId) || (item.tunnel_a === columnId && item.tunnel_b === rowId));
     const result = {
       rowId, columnId, distance: point.z,
-      tolerance: pairwise.absolute_tolerance_angstrom,
+      tolerance: pair?.effective_tolerance_angstrom ?? pairwise.absolute_tolerance_angstrom,
+      absoluteTolerance: pairwise.absolute_tolerance_angstrom,
+      relativeTolerance: pairwise.relative_tolerance,
+      isSelf: rowId === columnId,
       equivalent: rowId === columnId ? true : pair?.geometrically_equivalent,
     };
     onPair(columnId, result);
@@ -105,7 +108,10 @@ export async function renderHeatmap(element, analysis, colors, selectedId, onPai
 }
 
 export function pairDescription(result) {
-  return `${result.rowId} ↔ ${result.columnId}: ${formatNumber(result.distance, 6)} Å · ${result.equivalent ? 'covered' : 'not covered'} at ${formatNumber(result.tolerance, 2)} Å`;
+  const relativeNote = !result.isSelf && result.relativeTolerance > 0
+    ? ` effective (absolute ${formatNumber(result.absoluteTolerance, 2)} Å + relative ${formatNumber(result.relativeTolerance, 3)})`
+    : '';
+  return `${result.rowId} ↔ ${result.columnId}: ${formatNumber(result.distance, 6)} Å · ${result.equivalent ? 'covered' : 'not covered'} at ${formatNumber(result.tolerance, 2)} Å${relativeNote}`;
 }
 
 export const PC_MISSING_COLOR = '#87949a';

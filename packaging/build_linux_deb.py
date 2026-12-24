@@ -11,7 +11,6 @@ from __future__ import annotations
 import argparse
 import os
 import shutil
-import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -24,6 +23,7 @@ from generate_icons import generate_all  # noqa: E402
 from scripts.build_release_package import (  # noqa: E402
     VERSION,
     collect_files,
+    normalize_staged_tree,
     sha256_file,
 )
 
@@ -36,7 +36,7 @@ def _deb_version(version: str) -> str:
 def _write_exec(path: Path, content: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(content, encoding="utf-8", newline="\n")
-    path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    path.chmod(0o755)
 
 
 def _dir_size_kb(root: Path) -> int:
@@ -77,9 +77,11 @@ def build_deb(
     pkg_dst = app_dir / "packaging"
     pkg_dst.mkdir(parents=True, exist_ok=True)
     shutil.copy2(REPO_ROOT / "packaging" / "desktop_launcher.py", pkg_dst / "desktop_launcher.py")
+    shutil.copy2(REPO_ROOT / "packaging" / "validate_bundled_core.py", pkg_dst / "validate_bundled_core.py")
     shutil.copytree(assets_dir, pkg_dst / "assets")
 
     # Pre-build gate: verify the staged synthetic ensemble passes SHA256 validation.
+    sys.dont_write_bytecode = True
     sys.path.insert(0, str(app_dir))
     from tunnelome_core import import_ensemble  # noqa: E402
     check = import_ensemble(app_dir / "examples" / "synthetic_ensemble" / "manifest.json")
@@ -91,7 +93,7 @@ def build_deb(
     notices = (
         "Tunnelome Workbench — Third-Party Notices\n"
         "=========================================\n\n"
-        "Tunnelome Workbench itself is a private alpha baseline with no public license selected.\n\n"
+        "Tunnelome Workbench itself is a private beta source candidate with no public license selected.\n\n"
         "Bundled third-party components (unmodified):\n"
         "1. Mol* (molstar) 4.18.0 — MIT License\n"
         "   See: /opt/tunnelome-workbench/tunnelome_gui/static/vendor/molstar/LICENSE\n\n"
@@ -185,7 +187,7 @@ def build_deb(
         f"Description: Local offline workbench for comparative protein tunnel analysis\n"
         f" Read-only modular Python scientific core and loopback-only Mol*/Plotly\n"
         f" workbench for provenance-pinned comparative protein tunnel analysis.\n"
-        f" Private alpha baseline ({version}); no public license selected.\n"
+        f" Private beta source candidate ({version}); no public license selected.\n"
         f" Self-contained synthetic dataset included; no network access required.\n"
     )
     (debian_dir / "control").write_text(control, encoding="utf-8", newline="\n")
@@ -238,6 +240,7 @@ def build_deb(
     _write_exec(debian_dir / "postrm", postrm)
 
     output_dir.mkdir(parents=True, exist_ok=True)
+    normalize_staged_tree(stage)
     deb_path = output_dir / f"{pkg_basename}.deb"
     cmd = ["dpkg-deb", "--root-owner-group", "--build", str(stage), str(deb_path)]
     print("Running:", " ".join(cmd))

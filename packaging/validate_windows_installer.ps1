@@ -20,6 +20,14 @@ $env:TUNNELOME_STATE_DIR = $StateDir
 $env:TUNNELOME_NO_BROWSER = "1"
 $env:TUNNELOME_NO_DIALOGS = "1"
 
+$coreValidator = Join-Path $InstallDir "packaging\validate_bundled_core.py"
+$coreManifest = Join-Path $InstallDir "examples\synthetic_ensemble\manifest.json"
+$coreOutput = & $py $coreValidator $coreManifest 2>&1
+if ($LASTEXITCODE -ne 0) {
+    throw "BUNDLED_PYTHON_CORE_CHECK failed: $($coreOutput -join [Environment]::NewLine)"
+}
+Write-Host "BUNDLED_PYTHON_CORE_CHECK=$coreOutput"
+
 $syn = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/datasets/synthetic" -TimeoutSec 10
 # Actual /api/datasets/synthetic response nests metrics under .analysis and metadata under .dataset
 $datasetId = $syn.dataset.id

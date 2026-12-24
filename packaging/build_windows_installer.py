@@ -25,6 +25,7 @@ from scripts.build_release_package import (  # noqa: E402
     collect_files,
     ensure_runtime_archive,
     extract_runtime,
+    normalize_staged_tree,
     sha256_file,
 )
 
@@ -50,7 +51,7 @@ def write_third_party_notices(stage: Path) -> None:
     notices = (
         "Tunnelome Workbench — Third-Party Notices\n"
         "=========================================\n\n"
-        "Tunnelome Workbench itself is a private alpha baseline with no public license selected.\n\n"
+        "Tunnelome Workbench itself is a private beta source candidate with no public license selected.\n\n"
         "Bundled third-party components (unmodified):\n"
         "1. Python 3.11.7 Embeddable Runtime (Windows x64)\n"
         "   License: Python Software Foundation License Version 2\n"
@@ -94,6 +95,7 @@ def build_installer(
     pkg_dst = stage / "packaging"
     pkg_dst.mkdir(parents=True, exist_ok=True)
     shutil.copy2(REPO_ROOT / "packaging" / "desktop_launcher.py", pkg_dst / "desktop_launcher.py")
+    shutil.copy2(REPO_ROOT / "packaging" / "validate_bundled_core.py", pkg_dst / "validate_bundled_core.py")
     shutil.copytree(assets_dir, pkg_dst / "assets")
 
     # Extract pinned Python embeddable runtime and ensure pythonw works identically.
@@ -101,12 +103,15 @@ def build_installer(
     write_third_party_notices(stage)
 
     # Pre-build gate: verify the staged synthetic ensemble passes SHA256 validation.
+    sys.dont_write_bytecode = True
     sys.path.insert(0, str(stage))
     from tunnelome_core import import_ensemble  # noqa: E402
     check = import_ensemble(stage / "examples" / "synthetic_ensemble" / "manifest.json")
     if check.qc_report.get("status") != "pass":
         raise SystemExit(f"Staged synthetic ensemble QC failed: {check.qc_report}")
     print(f"Pre-build gate PASS: synthetic ensemble ({check.qc_report['accepted_member_count']} members)")
+
+    normalize_staged_tree(stage)
 
     # Output EXE
     base_name = f"Tunnelome_Workbench_v{version}_Windows_x64_Setup"

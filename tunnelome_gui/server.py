@@ -119,11 +119,31 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
             raise DatasetError(f"Provide only one {name} query parameter.", status=400, code="invalid_query")
         return values[0]
 
+    def _require_loopback_host(self) -> None:
+        """Reject DNS-rebinding and malformed/multi-Host requests fail closed."""
+        values = self.headers.get_all("Host") or []
+        if len(values) != 1:
+            raise DatasetError(
+                "Exactly one loopback Host header is required.",
+                status=403, code="invalid_host",
+            )
+        host = values[0].strip().lower()
+        port = int(self.server.server_address[1])
+        allowed = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        if port == 80:
+            allowed.update({"127.0.0.1", "localhost"})
+        if host not in allowed:
+            raise DatasetError(
+                "Host must be 127.0.0.1 or localhost with the bound port.",
+                status=403, code="invalid_host",
+            )
+
     def do_GET(self) -> None:  # noqa: N802 - stdlib handler API
         parsed = urlsplit(self.path)
         path = unquote(parsed.path)
         query = parse_qs(parsed.query, keep_blank_values=True)
         try:
+            self._require_loopback_host()
             if path == "/api/health":
                 self._json({"status": "ok", "service": "tunnelome-workbench", "schema_version": "1.1"})
             elif path == "/api/datasets":
@@ -191,6 +211,7 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
         parsed = urlsplit(self.path)
         path = unquote(parsed.path)
         try:
+            self._require_loopback_host()
             if path != "/api/datasets/open":
                 raise DatasetError(
                     "Invalid POST endpoint.", status=404, code="not_found"
@@ -356,6 +377,15 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
     def end_headers(self) -> None:
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+            "img-src 'self' data: blob:; connect-src 'self'; font-src 'self' data:; "
+            "worker-src 'self' blob:; child-src 'self' blob:; object-src 'none'; "
+            "base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+        )
         super().end_headers()
 
     def log_message(self, message: str, *args: Any) -> None:

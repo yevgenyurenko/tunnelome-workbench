@@ -47,6 +47,7 @@ APP_ROOT = _HERE.parent if _HERE.name == "packaging" else _HERE
 if str(APP_ROOT) not in sys.path:
     sys.path.insert(0, str(APP_ROOT))
 
+from tunnelome_gui.data import DatasetError  # noqa: E402
 from tunnelome_gui.server import create_server  # noqa: E402
 
 APP_NAME = "Tunnelome Workbench"
@@ -67,6 +68,8 @@ def state_dir() -> Path:
         xdg = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
         base = Path(xdg) / "tunnelome-workbench"
     base.mkdir(parents=True, exist_ok=True)
+    if os.name != "nt":
+        base.chmod(0o700)
     return base
 
 
@@ -172,8 +175,17 @@ def _write_instance_state(pid: int, host: str, port: int, stop_token: str) -> No
         "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
     tmp = instance_file().with_suffix(".tmp")
-    tmp.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    encoded = (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    descriptor = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, "wb") as handle:
+        handle.write(encoded)
+        handle.flush()
+        os.fsync(handle.fileno())
+    if os.name != "nt":
+        tmp.chmod(0o600)
     tmp.replace(instance_file())
+    if os.name != "nt":
+        instance_file().chmod(0o600)
 
 
 def _clear_instance_state(expected_pid: int) -> None:
@@ -205,6 +217,34 @@ def _is_healthy(url: str, timeout: float = 1.0) -> bool:
             return resp.status == 200
     except Exception:
         return False
+
+
+def _healthy_workbench_url(info: dict[str, Any] | None) -> str | None:
+    """Return a verified existing Workbench URL suitable for second-launch reuse."""
+    if not info:
+        return None
+    url = str(info.get("url", ""))
+    try:
+        from urllib.parse import urlsplit
+        parsed = urlsplit(url)
+        if (
+            parsed.scheme != "http"
+            or parsed.hostname not in {"127.0.0.1", "localhost"}
+            or parsed.port != int(info.get("port", 0))
+            or parsed.path not in {"", "/"}
+        ):
+            return None
+        with urllib.request.urlopen(url.rstrip("/") + "/api/health", timeout=1.0) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+        if (
+            response.status == 200
+            and payload.get("status") == "ok"
+            and payload.get("service") == "tunnelome-workbench"
+        ):
+            return url
+    except Exception:
+        return None
+    return None
 
 
 def stop_running_instance(timeout: float = 5.0) -> int:
@@ -268,6 +308,12 @@ def _attach_shutdown_route(server: Any, stop_token: str, request_stop: callable)
         def do_POST(self) -> None:  # noqa: N802 - stdlib handler API
             parsed = urlsplit(self.path)
             if parsed.path == "/__desktop_shutdown":
+                if hasattr(self, "_require_loopback_host"):
+                    try:
+                        self._require_loopback_host()
+                    except DatasetError as exc:
+                        self._json({"error": str(exc), "code": exc.code}, status=exc.status)
+                        return
                 supplied = (parse_qs(parsed.query).get("token") or [""])[0]
                 if not supplied or not hmac.compare_digest(supplied, stop_token):
                     body = b'{"error":"invalid_shutdown_token"}\n'
@@ -450,6 +496,16 @@ def main(argv: list[str] | None = None) -> int:
 
     no_browser = args.no_browser or os.environ.get("TUNNELOME_NO_BROWSER") == "1"
     no_window = args.headless or os.environ.get("TUNNELOME_NO_WINDOW") == "1"
+
+    existing_url = _healthy_workbench_url(_read_instance_state())
+    if existing_url:
+        _log(f"Reusing healthy {APP_NAME} instance at {existing_url}; no second server started.")
+        if not no_browser:
+            try:
+                webbrowser.open(existing_url)
+            except Exception as exc:
+                _log(f"Failed to open existing Workbench URL automatically: {exc}")
+        return 0
 
     try:
         server, bound_port, port_changed = _bind_server_with_safe_port(

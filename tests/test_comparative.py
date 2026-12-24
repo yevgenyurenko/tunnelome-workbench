@@ -363,7 +363,7 @@ class GenuineComparativeTests(unittest.TestCase):
         pair_header = pair_rows[0]
         self.assertIn("relative_tolerance", pair_header)
         self.assertNotIn("relative_tolerance_angstrom", pair_header)
-        self.assertTrue(all(row[-1] == "false" for row in pair_rows[1:]))
+        self.assertTrue(all(row[-1] == "not_assessed" for row in pair_rows[1:]))
         matrix_rows = list(
             csv.reader(io.StringIO(documents["pairwise_distance_matrix.csv"]))
         )

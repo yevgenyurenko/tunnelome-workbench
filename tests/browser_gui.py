@@ -228,6 +228,8 @@ class BrowserAudit:
             f"{dataset_id}: actual Plotly radius marker click synchronizes selection",
             {"clicked": picked, "requested": second},
         )
+        # Await queued Plotly redraw before reading layout coordinates or clicking.
+        self.page.evaluate("() => window.tunnelomeApp.state.plotQueue")
         point = self.page.evaluate("""() => { const gd=document.getElementById('similarity-plot'),x=gd._fullLayout.xaxis,y=gd._fullLayout.yaxis,r=gd.getBoundingClientRect();
           return {x:r.left+x._offset+x.d2p(gd.data[0].x[1]),y:r.top+y._offset+y.d2p(gd.data[0].y[0])}; }""")
         self.page.mouse.click(point["x"], point["y"])

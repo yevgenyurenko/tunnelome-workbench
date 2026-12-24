@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tunnelome-workbench"
-version = "0.1.0a3"
+version = "0.1.0b1"
 description = "Read-only modular Python scientific core for provenance-pinned comparative protein tunnel analysis."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -19,4 +19,4 @@ tunnelome-dataset-bundle = "tunnelome_core.dataset_bundle:main"
 tunnelome-physicochemistry = "tunnelome_core.physicochemistry_cli:main"
 
 [tool.setuptools.packages.find]
-include = ["tunnelome_core*"]
+include = ["tunnelome_core*", "tunnelome_gui*"]

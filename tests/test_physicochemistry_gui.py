@@ -247,7 +247,7 @@ class BundleCacheTests(unittest.TestCase):
             self.assertEqual(diagnostics["mapping_computations"], 1)
             self.loader.physicochemistry_layers(self.dataset_id, self.fixture.member_id, "Hydropathy")
             self.assertEqual(self.loader.physicochemistry.diagnostics()["payload_reads"], 2)
-            self.assertGreaterEqual(verified.call_count, 8)
+            self.assertEqual(verified.call_count, 0)
             with ThreadPoolExecutor(max_workers=6) as executor:
                 jobs = [executor.submit(self.loader.load, self.dataset_id, absolute_tolerance=float(i))
                         for i in range(6)]

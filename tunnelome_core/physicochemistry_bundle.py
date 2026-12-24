@@ -5,7 +5,10 @@ import re
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
-from .dataset_bundle import _copy_verified, _iter_pinned_sources, _safe_component, _slug
+from .dataset_bundle import (
+    _copy_verified, _iter_pinned_sources, _preserve_origin_evidence,
+    _safe_component, _slug,
+)
 from .physicochemistry_model import (
     SOURCE_BUNDLE_SCHEMA_VERSION, PhysicochemistryError, canonical_json_bytes, load_json,
     require_keys, sha256_file, write_json,
@@ -144,9 +147,7 @@ def create_source_bundle(source_dataset_path: str | Path, output_dir: str | Path
     bundled = copy.deepcopy(source)
     for _pointer, reference in _iter_pinned_sources(bundled):
         key = (reference["sha256"], _safe_component(Path(reference["path"]).name))
-        reference["path"] = relative_by_key[key]
-        if "origin_path" in reference:
-            reference["origin_path"] = reference["path"]
+        _preserve_origin_evidence(reference, relative_by_key[key])
     violations = _portable_path_violations(bundled)
     if violations:
         pointer, value = violations[0]
@@ -261,6 +262,11 @@ def verify_source_bundle(bundle_dir: str | Path) -> dict[str, Any]:
             raise PhysicochemistryError(f"pinned source and index pins differ at {pointer}")
         if "origin_path" in reference and reference["origin_path"] != relative:
             raise PhysicochemistryError(f"pinned origin path differs from portable path at {pointer}")
+        origin_digest = reference.get("pre_bundle_origin_sha256")
+        if origin_digest is not None and (
+            not isinstance(origin_digest, str) or not _SHA256_RE.fullmatch(origin_digest)
+        ):
+            raise PhysicochemistryError(f"malformed pre-bundle origin digest at {pointer}")
         resolved = _relative_source(root, relative, pointer)
         if sha256_file(resolved) != reference["sha256"]:
             raise PhysicochemistryError(f"pinned source hash mismatch at {pointer}")

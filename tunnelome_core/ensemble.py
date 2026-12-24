@@ -1248,12 +1248,23 @@ def write_rejection_report(report: dict[str, Any], output_dir: str | Path) -> No
     _write_json(destination / "qc_report.json", report)
 
 
-def import_ensemble(manifest_path: str | Path) -> EnsembleImportResult:
+def import_ensemble(
+    manifest_path: str | Path,
+    *,
+    allow_content_addressed_reuse: bool | None = None,
+) -> EnsembleImportResult:
     """Import and transform every member, or reject the complete ensemble.
 
     Member failures are collected in ``EnsembleImportError.report``. A strict
     caller therefore cannot accidentally treat a partial ensemble as complete.
+    Shared normalized PC payloads require a genuinely verified bundle. ``None``
+    verifies that context once on first reuse; ``True`` is reserved for callers
+    that already completed equivalent verification; ``False`` always rejects it.
     """
+    if allow_content_addressed_reuse is not None and not isinstance(
+        allow_content_addressed_reuse, bool
+    ):
+        raise TypeError("allow_content_addressed_reuse must be True, False, or None")
     path = Path(manifest_path)
     report = _base_report(path)
     try:
@@ -1337,6 +1348,26 @@ def import_ensemble(manifest_path: str | Path) -> EnsembleImportResult:
     ca_maps: dict[str, dict[tuple[Any, ...], tuple[float, float, float]]] = {}
     seen_member_ids: set[str] = set()
     seen_identities: set[tuple[str, str, str, str]] = set()
+    reuse_context_checked = allow_content_addressed_reuse is not None
+    reuse_context_allowed = allow_content_addressed_reuse is True
+
+    def reuse_allowed(reference: dict[str, Any]) -> bool:
+        nonlocal reuse_context_checked, reuse_context_allowed
+        if not _is_content_addressed_pc_payload(reference, path.resolve().parent):
+            return False
+        if not reuse_context_checked:
+            # Default public imports accept a valid bundle but never a lookalike
+            # directory. This runs at most once, only when reuse is encountered.
+            from .dataset_bundle import DatasetBundleError, verify_bundle
+            try:
+                verify_bundle(path.resolve().parent)
+            except (DatasetBundleError, OSError, ValueError):
+                reuse_context_allowed = False
+            else:
+                reuse_context_allowed = True
+            reuse_context_checked = True
+        return reuse_context_allowed
+
     for index, member in enumerate(members):
         member_id = member.get("member_id") if isinstance(member, dict) else None
         try:
@@ -1364,7 +1395,7 @@ def import_ensemble(manifest_path: str | Path) -> EnsembleImportResult:
                         owner_key = (kind, reference["path"])
                         previous = normalized_owners.get(owner_key)
                         if previous is not None and previous != member_id \
-                                and not _is_content_addressed_pc_payload(reference, path.resolve().parent):
+                                and not reuse_allowed(reference):
                             raise ValueError(
                                 f"member-specific normalized {kind} payload is reused by "
                                 f"{previous} and {member_id}"

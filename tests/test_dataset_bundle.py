@@ -112,7 +112,7 @@ class DatasetBundleCreationTests(unittest.TestCase):
             self.assertNotIn(str(base), bundled_text)
             self.assertNotIn(str(REPO_ROOT), bundled_text)
             bundled = json.loads(bundled_text)
-            for member in bundled["members"]:
+            for original_member, member in zip(source_payload["members"], bundled["members"]):
                 for key in (
                     "structure",
                     "aligned_structure",
@@ -125,6 +125,12 @@ class DatasetBundleCreationTests(unittest.TestCase):
                     self.assertFalse(Path(source["path"]).is_absolute())
                     self.assertTrue(source["path"].startswith("sources/"))
                     self.assertEqual(source["origin_path"], source["path"])
+                    original_source = original_member[key]
+                    original_origin = str(original_source.get("origin_path", original_source["path"]))
+                    self.assertEqual(
+                        source["pre_bundle_origin_sha256"],
+                        hashlib.sha256(original_origin.encode("utf-8")).hexdigest(),
+                    )
             self.assertFalse(
                 Path(bundled["alignment"]["member_list"]["path"]).is_absolute()
             )
@@ -173,7 +179,7 @@ class DatasetBundleCreationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory)
             manifest_path, _report_path, _root = _prepared_manifest(base)
-            with self.assertRaisesRegex(DatasetBundleError, "must differ"):
+            with self.assertRaisesRegex(DatasetBundleError, "overlap"):
                 create_bundle(manifest_path, manifest_path.parent)
             occupied = base / "occupied"
             occupied.mkdir()
@@ -189,16 +195,17 @@ class DatasetBundleCreationTests(unittest.TestCase):
             with self.assertRaisesRegex(
                 DatasetBundleError, "failed strict import validation"
             ):
-                create_bundle(manifest_path, base / "bundle")
+                create_bundle(manifest_path, base / "bundle-rejected")
             summary = create_bundle(
                 manifest_path,
-                base / "bundle",
+                base / "bundle-explicitly-allowed",
                 report_path=report_path,
                 allow_rejected_import=True,
             )
             self.assertEqual(summary["verification"]["import_status"], "rejected")
             self.assertEqual(
-                verify_bundle(base / "bundle")["verification"]["import_status"], "rejected"
+                verify_bundle(base / "bundle-explicitly-allowed")["verification"]["import_status"],
+                "rejected",
             )
 
 

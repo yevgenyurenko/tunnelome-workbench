@@ -28,7 +28,7 @@ import json
 import os
 import re
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Iterator
 
 BUNDLE_SCHEMA_VERSION = "1.0"
@@ -64,6 +64,100 @@ def _safe_component(value: str) -> str:
 def _slug(value: str) -> str:
     cleaned = re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
     return cleaned[:64] or "dataset"
+
+
+_WINDOWS_RESERVED = {
+    "CON", "PRN", "AUX", "NUL",
+    *(f"COM{index}" for index in range(1, 10)),
+    *(f"LPT{index}" for index in range(1, 10)),
+}
+
+
+def _portable_relative_path(declared: str) -> PurePosixPath:
+    """Return a canonical cross-platform relative path or fail closed."""
+    if not declared or declared != declared.strip() or "\0" in declared or "\\" in declared:
+        raise DatasetBundleError(f"non-portable bundle path: {declared!r}")
+    relative = PurePosixPath(declared)
+    windows = PureWindowsPath(declared)
+    if (
+        relative.is_absolute() or windows.drive or windows.root
+        or relative.as_posix() != declared or not relative.parts
+        or any(part in {"", ".", ".."} for part in relative.parts)
+    ):
+        raise DatasetBundleError(f"unsafe non-canonical or escaping bundle path: {declared}")
+    for part in relative.parts:
+        if (
+            part.endswith((" ", "."))
+            or any(ord(character) < 32 for character in part)
+            or any(character in '<>:"|?*' for character in part)
+            or part.split(".", 1)[0].upper() in _WINDOWS_RESERVED
+        ):
+            raise DatasetBundleError(f"non-portable bundle path component: {part!r}")
+    return relative
+
+
+def _actual_files(root: Path) -> dict[str, Path]:
+    """Inventory regular payload files, excluding only bundle.json itself."""
+    actual: dict[str, Path] = {}
+    folded: set[str] = set()
+    for path in root.rglob("*"):
+        if path.is_symlink():
+            raise DatasetBundleError(
+                f"bundle symlinks are forbidden: {path.relative_to(root).as_posix()}"
+            )
+        if not path.is_file():
+            if not path.is_dir():
+                raise DatasetBundleError(f"special bundle entry is forbidden: {path.name}")
+            continue
+        relative = path.relative_to(root).as_posix()
+        _portable_relative_path(relative)
+        if relative == BUNDLE_INDEX_NAME:
+            continue
+        folded_path = relative.casefold()
+        if folded_path in folded:
+            raise DatasetBundleError(f"case-folded bundle path collision: {relative}")
+        folded.add(folded_path)
+        actual[relative] = path
+    return actual
+
+
+def bundle_generation(bundle_dir: str | Path) -> str:
+    """Return a cheap generation token for change-aware verification caching.
+
+    This is not an integrity verdict. Full SHA256 verification is still required
+    whenever the token changes. Change time catches ordinary same-size writes
+    even when callers restore mtime; concurrent mutation during verification is
+    rejected by comparing tokens before and after the full verification.
+    """
+    candidate = Path(bundle_dir).expanduser()
+    if candidate.is_symlink():
+        raise DatasetBundleError("dataset bundle root must not be a symlink")
+    root = candidate.resolve()
+    index_path = root / BUNDLE_INDEX_NAME
+    if index_path.is_symlink() or not index_path.is_file():
+        raise DatasetBundleError(f"not a dataset bundle: missing {BUNDLE_INDEX_NAME}")
+    actual = _actual_files(root)
+    records = []
+    for relative, path in [(BUNDLE_INDEX_NAME, index_path), *sorted(actual.items())]:
+        info = path.stat()
+        records.append([
+            relative, info.st_dev, info.st_ino, info.st_mode,
+            info.st_size, info.st_mtime_ns, info.st_ctime_ns,
+        ])
+    encoded = json.dumps(records, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    return _sha256_bytes(encoded)
+
+
+def _preserve_origin_evidence(source: dict[str, Any], portable_path: str) -> None:
+    """Retain a hash of the exact pre-relocation origin without local paths."""
+    original = str(source.get("origin_path", source["path"]))
+    source.setdefault(
+        "pre_bundle_origin_sha256",
+        _sha256_bytes(original.encode("utf-8")),
+    )
+    source["path"] = portable_path
+    if "origin_path" in source:
+        source["origin_path"] = portable_path
 
 
 def _is_pinned_source(node: Any) -> bool:
@@ -266,26 +360,18 @@ def create_bundle(
     manifest_dir = source_manifest_path.parent
     manifest, source_raw = _read_manifest(source_manifest_path)
     destination = Path(output_dir).expanduser().resolve()
-    if destination == manifest_dir:
+    if (
+        destination == manifest_dir
+        or destination in manifest_dir.parents
+    ):
         raise DatasetBundleError(
-            "output directory must differ from the source manifest directory"
+            "output directory must not overlap or contain the source dataset"
         )
     if destination.exists():
-        existing = list(destination.iterdir())
-        allowed_existing = {
-            BUNDLE_INDEX_NAME,
-            BUNDLE_MANIFEST_NAME,
-            BUNDLE_SOURCES_DIR,
-        }
-        unrelated = sorted(
-            entry.name for entry in existing if entry.name not in allowed_existing
+        raise DatasetBundleError(
+            "output directory must not already exist; refusing to overwrite or clean it"
         )
-        if unrelated:
-            raise DatasetBundleError(
-                "output directory contains unrelated files; refusing to overwrite: "
-                + ", ".join(unrelated[:5])
-            )
-    destination.mkdir(parents=True, exist_ok=True)
+    destination.mkdir(parents=True)
 
     report: dict[str, Any] | None = None
     report_sha256: str | None = None
@@ -339,25 +425,12 @@ def create_bundle(
             total_source_bytes += target.stat().st_size
             continue
         total_source_bytes += _copy_verified(digest_sources[key], target, digest)
-    expected_source_paths = set(relative_by_source.values())
-    sources_root = destination / BUNDLE_SOURCES_DIR
-    if sources_root.is_dir():
-        for path in sorted(sources_root.rglob("*"), reverse=True):
-            if path.is_file():
-                relative = path.relative_to(destination).as_posix()
-                if relative not in expected_source_paths:
-                    path.unlink()
-            elif path.is_dir() and not any(path.iterdir()):
-                path.rmdir()
-
     bundled = copy.deepcopy(manifest)
     for _pointer, source in _iter_pinned_sources(bundled):
         digest = source["sha256"].strip().lower()
         name = _safe_component(Path(source["path"]).name)
         relative = relative_by_source[(digest, name)]
-        source["path"] = relative
-        if "origin_path" in source:
-            source["origin_path"] = relative
+        _preserve_origin_evidence(source, relative)
     remaining = _absolute_path_strings(bundled)
     if remaining:
         pointer, value = remaining[0]
@@ -375,7 +448,10 @@ def create_bundle(
         from .ensemble import EnsembleImportError, import_ensemble
 
         try:
-            imported = import_ensemble(destination / BUNDLE_MANIFEST_NAME)
+            imported = import_ensemble(
+                destination / BUNDLE_MANIFEST_NAME,
+                allow_content_addressed_reuse=True,
+            )
             qc = imported.qc_report
             verification = {
                 "import_checked": True,
@@ -482,9 +558,12 @@ def verify_bundle(bundle_dir: str | Path) -> dict[str, Any]:
     paths, or manifest sources that escape the bundle directory. Returns a
     metadata summary safe to expose to the local GUI.
     """
-    root = Path(bundle_dir).expanduser().resolve()
+    candidate = Path(bundle_dir).expanduser()
+    if candidate.is_symlink():
+        raise DatasetBundleError("dataset bundle root must not be a symlink")
+    root = candidate.resolve()
     index_path = root / BUNDLE_INDEX_NAME
-    if not index_path.is_file():
+    if index_path.is_symlink() or not index_path.is_file():
         raise DatasetBundleError(
             f"not a dataset bundle: missing {BUNDLE_INDEX_NAME} in {root}"
         )
@@ -500,7 +579,9 @@ def verify_bundle(bundle_dir: str | Path) -> dict[str, Any]:
     files = meta.get("files")
     if not isinstance(files, list) or not files:
         raise DatasetBundleError("dataset bundle index lists no files")
+    actual_files = _actual_files(root)
     seen: set[str] = set()
+    folded_seen: set[str] = set()
     # Index entries and manifest pins reference the same files. Verify every
     # distinct file once per call, while still checking every declared digest.
     verified_hashes: dict[Path, str] = {}
@@ -522,17 +603,21 @@ def verify_bundle(bundle_dir: str | Path) -> dict[str, Any]:
             or not _SHA256_RE.fullmatch(digest)
         ):
             raise DatasetBundleError("malformed file entry in dataset bundle index")
-        relative = Path(relative_raw)
-        if relative.is_absolute() or ".." in relative.parts or not relative.parts:
-            raise DatasetBundleError(
-                f"unsafe path in dataset bundle index: {relative_raw}"
-            )
+        relative = _portable_relative_path(relative_raw)
         normalized = relative.as_posix()
+        if normalized == BUNDLE_INDEX_NAME:
+            raise DatasetBundleError("dataset bundle index must not index itself")
         if normalized in seen:
             raise DatasetBundleError(
                 f"duplicate path in dataset bundle index: {relative_raw}"
             )
+        folded = normalized.casefold()
+        if folded in folded_seen:
+            raise DatasetBundleError(
+                f"case-folded dataset bundle index collision: {relative_raw}"
+            )
         seen.add(normalized)
+        folded_seen.add(folded)
         resolved = (root / relative).resolve()
         if root not in resolved.parents:
             raise DatasetBundleError(
@@ -553,6 +638,13 @@ def verify_bundle(bundle_dir: str | Path) -> dict[str, Any]:
                 f"dataset bundle file size mismatch for {relative_raw}"
             )
         total_bytes += actual_size
+    if seen != set(actual_files):
+        unindexed = sorted(set(actual_files) - seen)
+        missing = sorted(seen - set(actual_files))
+        raise DatasetBundleError(
+            "dataset bundle inventory mismatch: "
+            f"unindexed files={unindexed}, missing indexed files={missing}"
+        )
     manifest_entry = meta.get("manifest")
     if (
         not isinstance(manifest_entry, dict)
@@ -578,11 +670,20 @@ def verify_bundle(bundle_dir: str | Path) -> dict[str, Any]:
         )
     for pointer, source in _iter_pinned_sources(manifest):
         declared_path = source["path"]
-        relative = Path(declared_path)
-        if relative.is_absolute() or ".." in relative.parts:
+        relative = _portable_relative_path(declared_path)
+        if declared_path not in seen:
             raise DatasetBundleError(
-                f"dataset bundle manifest source path is unsafe at {pointer}: {declared_path}"
+                f"dataset bundle manifest source is not indexed at {pointer}: {declared_path}"
             )
+        if "origin_path" in source and source["origin_path"] != declared_path:
+            raise DatasetBundleError(
+                f"portable origin path differs from source path at {pointer}"
+            )
+        origin_digest = source.get("pre_bundle_origin_sha256")
+        if origin_digest is not None and (
+            not isinstance(origin_digest, str) or not _SHA256_RE.fullmatch(origin_digest)
+        ):
+            raise DatasetBundleError(f"malformed pre-bundle origin digest at {pointer}")
         resolved = (root / relative).resolve()
         if root not in resolved.parents or not resolved.is_file():
             raise DatasetBundleError(

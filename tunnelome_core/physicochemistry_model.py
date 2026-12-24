@@ -288,13 +288,19 @@ def source_ref(path: str | Path, *, declared_path: str | None = None, role: str 
 def resolve_source(reference: Any, base: str | Path, context: str) -> Path:
     keys = {"path", "sha256"}
     require_keys(reference, keys, context,
-                 optional={"origin_path", "size_bytes", "role", "encoding", "item_count"})
+                 optional={"origin_path", "pre_bundle_origin_sha256", "size_bytes",
+                           "role", "encoding", "item_count"})
     declared = reference["path"]
     expected = reference["sha256"]
     if not isinstance(declared, str) or not declared:
         raise PhysicochemistryError(f"{context}.path must be non-empty")
     if not isinstance(expected, str) or not _SHA256_RE.fullmatch(expected):
         raise PhysicochemistryError(f"{context}.sha256 must be 64 lowercase hexadecimal digits")
+    origin_digest = reference.get("pre_bundle_origin_sha256")
+    if origin_digest is not None and (
+        not isinstance(origin_digest, str) or not _SHA256_RE.fullmatch(origin_digest)
+    ):
+        raise PhysicochemistryError(f"{context}.pre_bundle_origin_sha256 is malformed")
     if "relative_path" in reference:
         raise PhysicochemistryError(f"{context} must use path, not relative_path")
     candidate = Path(declared).expanduser()
@@ -318,7 +324,7 @@ def payload_ref(path: str | Path, *, declared_path: str, item_count: int, role: 
 
 def resolve_payload(reference: Any, base: str | Path, context: str) -> tuple[Path, Any]:
     require_keys(reference, {"path", "sha256", "encoding", "item_count"}, context,
-                 optional={"origin_path", "size_bytes", "role"})
+                 optional={"origin_path", "pre_bundle_origin_sha256", "size_bytes", "role"})
     if reference["encoding"] != PAYLOAD_ENCODING:
         raise PhysicochemistryError(f"{context}.encoding has unsupported schema {reference['encoding']!r}")
     if isinstance(reference["item_count"], bool) or not isinstance(reference["item_count"], int) or reference["item_count"] < 0:

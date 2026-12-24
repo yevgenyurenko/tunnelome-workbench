@@ -25,9 +25,13 @@ python3 -m tunnelome_core.dataset_bundle verify /path/to/bundle
 Or, after `pip install -e .`, use `tunnelome-dataset-bundle create ...` /
 `tunnelome-dataset-bundle verify ...`.
 
-`create` validates every pinned source (SHA256), copies it byte-for-byte to
+`create` requires a new, non-existing destination and rejects overlap with the
+source dataset; it never cleans an existing output or its sentinels. It validates
+every pinned source (SHA256), copies it byte-for-byte to
 `sources/<aa>/<sha16>/<original-filename>`, rewrites every `path` and
-`origin_path` to a relative POSIX path, verifies that no absolute path remains,
+`origin_path` to a relative POSIX path, and stores `pre_bundle_origin_sha256`
+to preserve evidence of the exact pre-relocation origin without retaining a
+personal absolute path. It verifies that no absolute path remains,
 runs the strict `import_ensemble` validation on the bundled manifest and writes
 `bundle.json` (bundle id, label, source manifest hash, preparation metadata,
 every bundled file hash/size, validation outcome). The original name is kept so
@@ -51,6 +55,9 @@ strict core validation).
 
 `verify_bundle(bundle_dir)` (and `tunnelome-dataset-bundle verify`) checks:
 
+- the exact regular-file inventory matches `bundle.json` (only `bundle.json`
+  itself is excluded): extra unindexed files, missing files, symlinks, special
+  entries, non-portable paths and case-fold collisions reject;
 - every file listed in `bundle.json` exists, stays inside the bundle directory,
   matches its SHA256 and size;
 - `manifest.json` matches its pinned hash and parses as schema 1.1;
@@ -71,8 +78,10 @@ error and never loads partial data.
 The browser sends `POST /api/datasets/open` with `Content-Type: application/json`
 (the loopback server rejects non-JSON or cross-origin requests). The server
 verifies the bundle, registers it as dataset `bundle:<bundle-id>`, refreshes the
-dataset catalog and loads it. Bundles are re-verified on every load, so a file
-changed after opening is rejected.
+dataset catalog and loads it. Each request checks the complete metadata generation;
+any changed inventory or file metadata triggers full SHA256 re-verification,
+so ordinary file mutation after opening is rejected. A stable generation uses
+the bounded verification cache; relocation always creates a new cache identity.
 
 Optional: launch with `--datasets-dir <folder>` to list bundles already placed
 in that folder at startup (the GUI open dialog still works without any CLI

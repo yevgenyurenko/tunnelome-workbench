@@ -37,6 +37,8 @@ class Packaging12AFTests(unittest.TestCase):
             text = (PACKAGING / builder).read_text(encoding="utf-8")
             self.assertIn("Pre-build gate PASS", text)
             self.assertIn("import_ensemble", text)
+            self.assertIn("sys.dont_write_bytecode = True", text)
+            self.assertIn("normalize_staged_tree(stage)", text)
 
 
 if __name__ == "__main__":

@@ -220,7 +220,9 @@ class PhysicochemistryStore:
     def _identity(member: dict[str, Any]) -> dict[str, Any]:
         return {
             "member_id": member["member_id"], "pdb_id": member["pdb_id"].lower(),
-            "chain_id": member["chain_id"], "domain_id": member["domain_id"],
+            "chain_id": member["chain_id"],
+            "mole_structure_chain_id": member.get("mole_structure_chain_id", member["chain_id"]),
+            "domain_id": member["domain_id"],
             "tunnel_id": member["tunnel_id"], "structure_unit_id": f"pdb:{member['pdb_id'].lower()}",
             "redundancy_group_id": None, "redundancy_provenance": None,
         }

@@ -48,7 +48,8 @@ BIOLOGICAL_EQUIVALENCE_STATEMENT = (
 )
 
 RADIUS_PROFILE_COLUMNS = (
-    "tunnel_id", "pdb_id", "chain_id", "domain_id", "tunnel_number",
+    "tunnel_id", "pdb_id", "chain_id", "mole_structure_chain_id",
+    "domain_id", "tunnel_number",
     "point_index", "raw_x_angstrom", "raw_y_angstrom", "raw_z_angstrom",
     "aligned_x_angstrom", "aligned_y_angstrom", "aligned_z_angstrom",
     "geometric_arc_length_angstrom", "stored_distance_source_units",
@@ -56,7 +57,8 @@ RADIUS_PROFILE_COLUMNS = (
 )
 
 TUNNEL_METRICS_COLUMNS = (
-    "tunnel_id", "pdb_id", "chain_id", "domain_id", "tunnel_number",
+    "tunnel_id", "pdb_id", "chain_id", "mole_structure_chain_id",
+    "domain_id", "tunnel_number",
     "point_count", "centerline_length_angstrom", "raw_centerline_length_angstrom",
     "raw_aligned_centerline_length_difference_angstrom",
     "bottleneck_radius_source_units", "bottleneck_point_index",
@@ -72,7 +74,9 @@ TUNNEL_METRICS_COLUMNS = (
 )
 
 PAIRWISE_COLUMNS = (
-    "tunnel_a", "tunnel_b", "criterion", "absolute_tolerance_angstrom",
+    "tunnel_a", "tunnel_b",
+    "tunnel_a_mole_structure_chain_id", "tunnel_b_mole_structure_chain_id",
+    "cross_chain_mole_pair", "criterion", "absolute_tolerance_angstrom",
     "relative_tolerance", "effective_tolerance_angstrom",
     "symmetric_hausdorff_distance_angstrom", "max_nearest_a_to_b_angstrom",
     "max_nearest_b_to_a_angstrom", "uncovered_a", "uncovered_b",
@@ -202,6 +206,7 @@ def _member_analysis(
             "member_id": member["member_id"],
             "pdb_id": member["pdb_id"],
             "chain_id": member["chain_id"],
+            "mole_structure_chain_id": member["mole_structure_chain_id"],
             "domain_id": member["domain_id"],
             "tunnel_id": member["tunnel_id"],
             "independent_unit_id": member["independent_unit_id"],
@@ -228,6 +233,10 @@ def _member_analysis(
         "member_id": member["member_id"],
         "pdb_id": member["pdb_id"],
         "chain_id": member["chain_id"],
+        "mole_structure_chain_id": member["mole_structure_chain_id"],
+        "cross_chain_mole_subset": (
+            member["mole_structure_chain_id"] != member["chain_id"]
+        ),
         "domain_id": member["domain_id"],
         "tunnel_number": member["tunnel_id"],
         "independent_unit_id": member["independent_unit_id"],
@@ -301,6 +310,12 @@ def _pair_analysis(
                 {
                     "tunnel_a": tunnel_ids[i],
                     "tunnel_b": tunnel_ids[j],
+                    "tunnel_a_mole_structure_chain_id": ordered_members[i]["mole_structure_chain_id"],
+                    "tunnel_b_mole_structure_chain_id": ordered_members[j]["mole_structure_chain_id"],
+                    "cross_chain_mole_pair": (
+                        ordered_members[i]["mole_structure_chain_id"]
+                        != ordered_members[j]["mole_structure_chain_id"]
+                    ),
                     "criterion": result.criterion,
                     "radius_considered": result.radius_considered,
                     "absolute_tolerance_angstrom": result.absolute_tolerance,
@@ -592,7 +607,8 @@ def comparative_csv_documents(analysis: dict[str, Any]) -> dict[str, str]:
         statistics = member["radius_statistics"]
         identity = [
             member["tunnel_id"], member["pdb_id"], member["chain_id"],
-            member["domain_id"], member["tunnel_number"],
+            member["mole_structure_chain_id"], member["domain_id"],
+            member["tunnel_number"],
         ]
         for point in member["points"]:
             radius_rows.append(
@@ -655,7 +671,11 @@ def _remaining_csv_documents(
     for pair in pairwise["pairs"]:
         pair_rows.append(
             [
-                pair["tunnel_a"], pair["tunnel_b"], pair["criterion"],
+                pair["tunnel_a"], pair["tunnel_b"],
+                pair["tunnel_a_mole_structure_chain_id"],
+                pair["tunnel_b_mole_structure_chain_id"],
+                _csv_bool(pair["cross_chain_mole_pair"]),
+                pair["criterion"],
                 _csv_float(pair["absolute_tolerance_angstrom"]),
                 _csv_float(pair["relative_tolerance"]),
                 _csv_float(pair["effective_tolerance_angstrom"]),
@@ -665,7 +685,7 @@ def _remaining_csv_documents(
                 str(pair["uncovered_a"]), str(pair["uncovered_b"]),
                 _csv_bool(pair["geometrically_equivalent"]),
                 _csv_bool(pair["radius_considered"]),
-                _csv_bool(False),
+                "not_assessed",
             ]
         )
     order = pairwise["tunnel_order"]

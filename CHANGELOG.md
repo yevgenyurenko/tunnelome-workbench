@@ -2,6 +2,19 @@
 
 All notable changes to Tunnelome Workbench are documented in this file.
 
+## [Unreleased — Task 14A integrated beta hardening] - 2026-12-24
+
+### Fixed
+- Preserve declared MOLE subset-chain identity and cross-chain pair metadata in geometry and physicochemical exports; biological equivalence is `not_assessed`, not a tested `false` result.
+- Bundle creation rejects every existing/overlapping output destination without deleting sentinels. Verification now requires exact portable inventory and retains pre-bundle origin-path SHA256 evidence.
+- Dataset options use safe DOM construction. Loopback Host allowlisting, restrictive browser security headers, effective pair-specific tolerance reporting, second-launch reuse and private shutdown-token permissions are implemented without changing scientific defaults.
+- Bundle verification reuse is bounded and generation-checked, with full SHA256 validation on any change and concurrent-mutation refusal. Normalized PC payload reuse requires verified bundle context.
+- Packaging staging rejects bytecode/symlinks and uses explicit 0644/0755 modes. The bundled-core validator now passes a manifest path to the public API. Metadata identifies the private-beta source candidate and includes `tunnelome_gui` in Python packaging.
+
+### Unchanged / deferred
+- MOLE source-unit semantics, geometry algorithms, scientific defaults and validation thresholds are unchanged. Empirical distance/arc-length agreement is not treated as authoritative unit confirmation. No Task D work, MOLE calculation, aligned physicochemistry pilot, installer rebuild, `main` merge, tag or public push.
+
+
 ## [Unreleased — Task 10-PC-C] - 2026-12-24 (isolated branch `task/10-pc-c-physicochemistry-gui`)
 
 ### Added

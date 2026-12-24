@@ -178,7 +178,7 @@ export function showDatasetQc(payload) {
 
 export function showHelp(catalog) {
   const cyp = catalog?.datasets.find(item => item.id === 'cyp3a4');
-  openDialog('Local scientific workbench', 'ABOUT TASK 07A', `
+  openDialog('Local scientific workbench', 'PRIVATE BETA · SOURCE CANDIDATE', `
     <h3>Purpose</h3><p>Explore validated comparative schema 1.1 exports and their corresponding final aligned structures. Mol* renders the molecular scene; Plotly.js displays the exported radius profiles and pairwise geometry. Selection is synchronized across views.</p>
     <h3>Launch</h3><p><code>python3 -m tunnelome_gui</code></p>
     <p>Windows demonstrator with authorized local CYP3A4 data:</p>

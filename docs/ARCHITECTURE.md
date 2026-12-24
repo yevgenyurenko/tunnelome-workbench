@@ -1,4 +1,4 @@
-# Architecture — Tunnelome Workbench (`v0.1.0-alpha.3`)
+# Architecture — Tunnelome Workbench (`v0.1.0-beta.1`)
 
 ## Design Principles
 
@@ -66,7 +66,9 @@ verified manifest + optional PC member extension
          └── PC capability descriptors only
                     │ member summary / bounded property range / scalar request
                     ▼
-         verify bundle before cache hit → pinned lazy payload SHA256
+         complete-inventory generation check
+          ├── stable → bounded verified generation + cached payloads
+          └── changed/concurrent → full SHA256 revalidation or fail closed
                     ▼
          byte-accounted LRU + cached Decimal mapping
                     ▼

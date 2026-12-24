@@ -136,7 +136,13 @@ function refreshFilteredViews() {
   renderMetrics(state);
 }
 function populateCatalog(selectedId = 'synthetic') {
-  $('dataset-select').innerHTML = state.catalog.datasets.map(item => `<option value="${item.id}">${item.label}${item.available ? '' : ' — setup required'}</option>`).join('');
+  const options = state.catalog.datasets.map(item => {
+    const option = document.createElement('option');
+    option.value = String(item.id);
+    option.textContent = `${item.label}${item.available ? '' : ' — setup required'}`;
+    return option;
+  });
+  $('dataset-select').replaceChildren(...options);
   const ids = state.catalog.datasets.map(item => item.id);
   $('dataset-select').value = ids.includes(selectedId) ? selectedId : 'synthetic';
   const genuine = state.catalog.datasets.find(item => item.id === 'cyp3a4');

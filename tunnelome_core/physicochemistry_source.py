@@ -54,7 +54,9 @@ def _inventory_hash(entries: list[dict[str, Any]]) -> str:
 def _identity(member: dict[str, Any]) -> dict[str, Any]:
     return {
         "member_id": member["member_id"], "pdb_id": member["pdb_id"].lower(),
-        "chain_id": member["chain_id"], "domain_id": member["domain_id"],
+        "chain_id": member["chain_id"],
+        "mole_structure_chain_id": member.get("mole_structure_chain_id", member["chain_id"]),
+        "domain_id": member["domain_id"],
         "tunnel_id": member["tunnel_id"], "structure_unit_id": f"pdb:{member['pdb_id'].lower()}",
         "redundancy_group_id": None, "redundancy_provenance": None,
     }
@@ -441,12 +443,15 @@ def prepare_gpcr_source_dataset(run_dir: str | Path, representative_manifest_pat
     return dataset
 
 def _validate_identity(identity: Any, context: str) -> dict[str, Any]:
-    require_keys(identity, _IDENTITY_KEYS, context)
+    require_keys(identity, _IDENTITY_KEYS, context, optional={"mole_structure_chain_id"})
     for key in ("member_id", "pdb_id", "domain_id", "tunnel_id", "structure_unit_id"):
         if not isinstance(identity[key], str) or not identity[key]:
             raise PhysicochemistryError(f"{context}.{key} must be a non-empty string")
     if not isinstance(identity["chain_id"], str) or not re.fullmatch(r"[1-9][0-9]*", identity["tunnel_id"]):
         raise PhysicochemistryError(f"{context} chain/tunnel identity is invalid")
+    mole_chain = identity.setdefault("mole_structure_chain_id", identity["chain_id"])
+    if not isinstance(mole_chain, str) or not mole_chain:
+        raise PhysicochemistryError(f"{context}.mole_structure_chain_id must be a non-empty string")
     if identity["structure_unit_id"] != f"pdb:{identity['pdb_id'].lower()}":
         raise PhysicochemistryError(f"{context} structure_unit_id must retain PDB nesting")
     if identity["redundancy_group_id"] is not None and not identity["redundancy_provenance"]:

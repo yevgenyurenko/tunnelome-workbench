@@ -14,7 +14,10 @@ from .physicochemistry_model import (
 )
 from .physicochemistry_source import build_source_analysis, build_source_analysis_from_records
 
-IDENTITY_COLUMNS = ("member_id", "pdb_id", "chain_id", "domain_id", "tunnel_id")
+IDENTITY_COLUMNS = (
+    "member_id", "pdb_id", "chain_id", "mole_structure_chain_id",
+    "domain_id", "tunnel_id",
+)
 
 
 def _render_csv(header: list[str] | tuple[str, ...], rows: list[list[Any]]) -> bytes:
@@ -26,7 +29,10 @@ def _render_csv(header: list[str] | tuple[str, ...], rows: list[list[Any]]) -> b
 
 
 def _identity(identity: dict[str, Any]) -> list[str]:
-    return [str(identity[key]) for key in IDENTITY_COLUMNS]
+    return [
+        str(identity.get(key, identity["chain_id"]) if key == "mole_structure_chain_id" else identity[key])
+        for key in IDENTITY_COLUMNS
+    ]
 
 
 def _summary_rows(records: list[dict[str, Any]]) -> list[list[Any]]:

@@ -8,6 +8,7 @@ import math
 import os
 import re
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +19,9 @@ from tunnelome_core.comparative import (
     build_comparative_analysis_from_import,
     comparative_csv_documents,
 )
-from tunnelome_core.dataset_bundle import DatasetBundleError, verify_bundle
+from tunnelome_core.dataset_bundle import (
+    DatasetBundleError, bundle_generation, verify_bundle,
+)
 from tunnelome_core.ensemble import import_ensemble
 from tunnelome_core.physicochemistry_model import resolve_source, sha256_file
 from tunnelome_core.mmcif import MMcifStructureError, read_mmcif_atoms_text
@@ -140,10 +143,18 @@ class DatasetLoader:
         self.synthetic_dir = self.repo_root / "examples" / "synthetic_ensemble"
         self._cache = BoundedLRU("geometry", 8, PC_CACHE_TOTAL_BYTES, PC_CACHE_TOTAL_BYTES)
         self._imports = BoundedLRU("validated_imports", 4, PC_CACHE_TOTAL_BYTES, PC_CACHE_TOTAL_BYTES)
+        self._bundle_verifications = BoundedLRU(
+            "bundle_verifications", 8, 16 * 1024 * 1024, 2 * 1024 * 1024,
+        )
         self._structure_data: dict[str, dict[str, dict[str, Any]]] = {}
         self._structure_metadata: dict[str, dict[str, dict[str, Any]]] = {}
         self._analysis_by_dataset: dict[str, tuple[str, dict[str, Any]]] = {}
         self._context_lock = threading.RLock()
+        self._verification_timings = {
+            "generation_calls": 0, "generation_ms_total": 0.0,
+            "full_verifications": 0, "full_verification_ms_total": 0.0,
+            "failed_verifications": 0,
+        }
         self._bundles: dict[str, dict[str, Any]] = {}
         self.physicochemistry = PhysicochemistryStore(self._physicochemistry_context)
         self._discover_bundles()
@@ -196,6 +207,52 @@ class DatasetLoader:
             ),
         }
 
+    def _generation(self, candidate: Path) -> str:
+        started = time.perf_counter()
+        try:
+            return bundle_generation(candidate)
+        finally:
+            with self._context_lock:
+                self._verification_timings["generation_calls"] += 1
+                self._verification_timings["generation_ms_total"] += (
+                    time.perf_counter() - started
+                ) * 1000
+
+    def _full_verification(self, candidate: Path) -> dict[str, Any]:
+        started = time.perf_counter()
+        try:
+            return verify_bundle(candidate)
+        except Exception:
+            with self._context_lock:
+                self._verification_timings["failed_verifications"] += 1
+            raise
+        finally:
+            with self._context_lock:
+                self._verification_timings["full_verifications"] += 1
+                self._verification_timings["full_verification_ms_total"] += (
+                    time.perf_counter() - started
+                ) * 1000
+
+    def _verified_bundle(self, bundle_dir: str | Path) -> dict[str, Any]:
+        """Reuse verification only while the complete metadata generation is stable."""
+        candidate = Path(bundle_dir).expanduser()
+        root = candidate.resolve()
+        key = str(root)
+        generation = self._generation(candidate)
+        found, cached = self._bundle_verifications.get(key)
+        if found and cached[0] == generation:
+            return cached[1]
+        metadata = self._full_verification(candidate)
+        verified_generation = self._generation(candidate)
+        if verified_generation != generation:
+            raise DatasetBundleError(
+                "dataset bundle changed during SHA256 verification; retry after writes stop"
+            )
+        self._bundle_verifications.put(
+            key, (verified_generation, metadata), dataset_id=key,
+        )
+        return metadata
+
     def open_bundle(self, path: str | Path) -> dict[str, Any]:
         """Verify and register a prepared dataset bundle folder for GUI loading."""
         raw = str(path or "").strip()
@@ -219,7 +276,7 @@ class DatasetLoader:
                 code="bundle_not_found",
             )
         try:
-            meta = verify_bundle(candidate)
+            meta = self._verified_bundle(candidate)
         except DatasetBundleError as exc:
             raise DatasetError(
                 f"Prepared dataset bundle rejected: {exc}",
@@ -236,6 +293,8 @@ class DatasetLoader:
         self._imports.invalidate_dataset(dataset_id)
         self.physicochemistry.cache.invalidate_dataset(dataset_id)
         self._analysis_by_dataset.pop(dataset_id, None)
+        self._structure_data.pop(dataset_id, None)
+        self._structure_metadata.pop(dataset_id, None)
         return {
             "dataset_id": dataset_id,
             "catalog_entry": self._bundle_catalog_entry(dataset_id, self._bundles[dataset_id]),
@@ -385,7 +444,7 @@ class DatasetLoader:
         if dataset_id in self._bundles:
             bundle_directory = self._bundles[dataset_id]["directory"]
             try:
-                metadata = verify_bundle(bundle_directory)
+                metadata = self._verified_bundle(bundle_directory)
             except DatasetBundleError as exc:
                 raise DatasetError(
                     f"Prepared dataset bundle verification failed: {exc}",
@@ -418,13 +477,17 @@ class DatasetLoader:
         return len(serialized) + point_count * 512
 
     def _get_import(self, dataset_id: str, directory: Path, manifest: dict[str, Any],
-                    manifest_sha256: str, *, reuse: bool) -> tuple[Any, bool]:
+                    manifest_sha256: str, *, reuse: bool,
+                    allow_content_addressed_reuse: bool = False) -> tuple[Any, bool]:
         with self._context_lock:
             if reuse:
                 found, cached = self._imports.get(dataset_id)
                 if found and cached[0] == directory and cached[1] == manifest_sha256:
                     return cached[2], True
-            imported = import_ensemble(directory / "manifest.json")
+            imported = import_ensemble(
+                directory / "manifest.json",
+                allow_content_addressed_reuse=allow_content_addressed_reuse,
+            )
             self._imports.put(
                 dataset_id, (directory, manifest_sha256, imported), dataset_id=dataset_id,
                 size=self._import_size(imported),
@@ -450,7 +513,9 @@ class DatasetLoader:
         manifest_sha256 = (bundle_meta or {}).get("manifest_sha256") or sha256_file(directory / "manifest.json")
         content_key = self.physicochemistry.content_key(directory, manifest_sha256, manifest)
         imported, reused = self._get_import(
-            dataset_id, directory, manifest, manifest_sha256, reuse=True,
+            dataset_id, directory, manifest, manifest_sha256,
+            reuse=bundle_meta is not None,
+            allow_content_addressed_reuse=bundle_meta is not None,
         )
         if reused and bundle_meta is None:
             self._verify_pc_sources(manifest, directory)
@@ -489,6 +554,7 @@ class DatasetLoader:
             imported, _reused = self._get_import(
                 dataset_id, directory, manifest, manifest_sha256,
                 reuse=bundle_meta is not None,
+                allow_content_addressed_reuse=bundle_meta is not None,
             )
             found, cached = self._cache.get(key)
             if found:
@@ -686,6 +752,8 @@ class DatasetLoader:
         return {
             "dataset_id": dataset_id, "physicochemistry": self.physicochemistry.diagnostics(),
             "geometry_cache": self._cache.diagnostics(), "import_cache": self._imports.diagnostics(),
+            "bundle_verification_cache": self._bundle_verifications.diagnostics(),
+            "verification_timings": dict(self._verification_timings),
         }
 
     def export_document(

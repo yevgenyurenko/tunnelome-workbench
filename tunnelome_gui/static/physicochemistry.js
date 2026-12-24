@@ -193,7 +193,7 @@ export class PhysicochemistryWorkspace {
       <div><dt>MOLE source interval</dt><dd>[${escapeHtml(layer.geometry.StartDistance.raw)}, ${escapeHtml(layer.geometry.EndDistance.raw)}) _source_units</dd></div>
       <div><dt>${escapeHtml(this.layers.property.name)}</dt><dd>${escapeHtml(value.raw ?? '—')} · ${escapeHtml(value.unit)}</dd></div>
       <div><dt>Precision / missingness</dt><dd>${value.source_precision ? `${value.source_precision.decimal_places} decimal places · source lexeme` : '—'} · ${escapeHtml(missingText(value))}</dd></div>
-      <div><dt>Source flags</dt><dd>LocalMinimum=${escapeHtml(String(layer.flags.LocalMinimum.raw))}; Bottleneck=${escapeHtml(String(layer.flags.Bottleneck.raw))}${layer.flags.Bottleneck.missing_reason ? ` (${layer.flags.Bottleneck.missing_reason})` : ''}</dd></div>
+      <div><dt>Source flags</dt><dd>LocalMinimum=${escapeHtml(String(layer.flags.LocalMinimum.raw))}; Bottleneck=${escapeHtml(String(layer.flags.Bottleneck.raw))}${layer.flags.Bottleneck.missing_reason ? ` (${escapeHtml(layer.flags.Bottleneck.missing_reason)})` : ''}</dd></div>
       <div><dt>Mapped source points</dt><dd>${layer.point_indices.length ? layer.point_indices.join(', ') : 'None · zero-width/direct-inspection marker'}</dd></div>
     </dl><h4>Residue information</h4><ul class="pc-residues">${residues}</ul>
     <p class="pc-scope-note">Residue numbering is preserved as exported. Parent-protein highlighting is not inferred from equal residue numbers; Mol* selection uses validated centerline point identity.</p>`;
