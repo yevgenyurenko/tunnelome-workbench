@@ -302,6 +302,7 @@ class BundleCacheTests(unittest.TestCase):
     def test_bounded_lru_eviction_and_oversize_bypass(self):
         cache = BoundedLRU("test", 2, 60, 25, 40)
         self.assertFalse(cache.put("large", b"x" * 26, dataset_id="a"))
+        self.assertFalse(cache.put("nested", {"document": b"x" * 26}, dataset_id="a"))
         cache.put("a1", b"x" * 20, dataset_id="a")
         cache.put("a2", b"x" * 20, dataset_id="a")
         self.assertTrue(cache.get("a1")[0])

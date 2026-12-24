@@ -56,6 +56,10 @@ def property_registry() -> list[dict[str, Any]]:
 def _encoded_size(value: Any) -> int:
     if isinstance(value, bytes):
         return len(value)
+    if isinstance(value, dict):
+        return sum(_encoded_size(key) + _encoded_size(item) for key, item in value.items())
+    if isinstance(value, (list, tuple)):
+        return sum(_encoded_size(item) for item in value)
     try:
         return len(canonical_json_bytes(value))
     except (TypeError, ValueError):
