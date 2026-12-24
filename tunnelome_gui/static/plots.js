@@ -185,7 +185,7 @@ export async function renderLayerPropertyPlot(element, payload, scalar, selected
         color: available.map(layer => layer.value.value), colorscale,
         cmin: domain.min, cmax: domain.max, size: available.map(layer => layer.zero_length ? 10 : 7),
         symbol: available.map(layer => layer.zero_length ? 'diamond' : 'circle'),
-        line: { color: '#fff', width: 0.8 },
+        line: { color: '#102d3a', width: 1.6 },
         colorbar: { title: { text: payload.property.name, side: 'top' }, thickness: 10, len: 0.72, tickfont: { size: 9 } },
       }, hovertemplate: LAYER_HOVER,
     });

@@ -2,6 +2,19 @@
 
 All notable changes to Tunnelome Workbench are documented in this file.
 
+## [Unreleased — Task 14A-R residual integrated beta remediation] - 2026-12-24
+
+Proposed source version: Windows/display `0.1.0-beta.2`, PEP 440 `0.1.0b2`, Debian `0.1.0~beta2-1`. This is not a built or accepted release.
+
+### Fixed
+- Missing per-tunnel physicochemistry records now invalidate pending selection/colour work, clear stale values/badges/layer selections, show an explicit unavailable state, and use grey missing-property colour without fabricating zero. Dataset changes and delayed responses cannot restore an older selection; geometry-only datasets retain their palette and functions.
+- MOLE JSON representative members with run exports now pin and verify that evidence instead of failing on an attested/verified contradiction. Source inventory hashes use stable logical source IDs and payload SHA256 values rather than absolute host paths; content mutations still change identity and fail pinned-source validation.
+- Zero-length zero-valued property markers have a dark visible outline. Scientific JSON Pointer/XPath fields remain distinct from local paths, actual MOLE subset-chain export identity is `mole_structure_chain_id`, and pair-specific effective tolerance remains visible.
+- Health metadata reports the same PEP 440 version as the package metadata. Packaging hygiene and personal-path checks remain mandatory; no installer was built.
+
+### Deferred acceptance
+- POSIX mode assertions do not validate Windows session-token ACLs. Native Windows ACL inspection, Chromium/WebGL interaction, genuine-data performance, and installed-package acceptance remain NOT RUN/BLOCKED for Task 14A-V. No test was skipped or weakened to claim release acceptance.
+
 ## [Unreleased — Task 14A integrated beta hardening] - 2026-12-24
 
 ### Fixed

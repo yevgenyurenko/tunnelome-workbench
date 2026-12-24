@@ -37,8 +37,10 @@ export class PhysicochemistryWorkspace {
     this.layers = null;
     this.scalar = null;
     this.selectedLayerId = null;
+    this.layerGeneration = 0;
     this.generation = 0;
     this.colorGeneration = 0;
+    this.appearanceQueue = Promise.resolve();
     this.appliedColorMode = null;
     this.start = 0;
     this.limit = 2000;
@@ -68,46 +70,106 @@ export class PhysicochemistryWorkspace {
   }
 
   reset(payload, preserve = false) {
+    // Selection identity may be preserved by the app; scientific values never are.
+    void preserve;
     this.generation += 1;
     this.colorGeneration += 1;
     this.appliedColorMode = null;
     this.paletteColors = { ...this.state.colors };
-    if (!preserve) {
-      this.summary = null; this.layers = null; this.scalar = null;
-      this.selectedLayerId = null; this.start = 0;
-    }
+    this.clearSelectionData();
     const available = Boolean(payload.physicochemistry?.available);
     $('pc-empty').hidden = available;
     $('pc-content').hidden = !available;
     $('pc-workspace').classList.toggle('unavailable', !available);
+    $('pc-member-title').textContent = 'No source selection';
+    this.clearRendering(available
+      ? 'Select a tunnel to load original physicochemistry.'
+      : 'No physicochemical extension is declared for this dataset. Geometry remains available.');
     if (available) {
       const registry = payload.physicochemistry.property_registry;
       $('pc-property').innerHTML = registry.map(item => `<option value="${escapeHtml(item.name)}">${escapeHtml(item.name)} — ${escapeHtml(item.label)}</option>`).join('');
       if (!registry.some(item => item.name === this.property)) this.property = registry[0].name;
       $('pc-property').value = this.property;
       $('pc-color-namespace').value = this.colorNamespace;
+      $('pc-color-legend').textContent = 'Categorical tunnel palette · geometry identity only';
       this.populateExports();
     } else {
+      this.colorNamespace = 'palette';
+      $('pc-color-namespace').value = 'palette';
       $('pc-export-links').innerHTML = '';
       $('pc-color-legend').textContent = 'Categorical tunnel palette · geometry identity only';
-      this.clearRendering();
     }
   }
 
-  clearRendering() {
-    $('pc-summary-namespaces').innerHTML = '';
+  clearSelectionData() {
+    this.layerGeneration += 1;
+    this.summary = null; this.layers = null; this.scalar = null;
+    this.selectedLayerId = null; this.start = 0;
+    $('pc-open-provenance').disabled = true;
+    $('pc-raw-charge').disabled = true;
+    $('pc-page-prev').disabled = true;
+    $('pc-page-next').disabled = true;
+  }
+
+  clearRendering(message) {
+    $('pc-summary-namespaces').innerHTML = `<p class="muted" role="status">${escapeHtml(message)}</p>`;
     $('pc-layer-body').innerHTML = '';
-    $('pc-layer-detail').innerHTML = '<p class="muted">No physicochemical extension is declared for this dataset.</p>';
+    $('pc-layer-detail').innerHTML = `<p class="muted">${escapeHtml(message)}</p>`;
+    $('pc-charge-note').textContent = message;
+    $('pc-range-label').textContent = message;
     if ($('pc-layer-plot').data) window.Plotly.purge($('pc-layer-plot'));
   }
 
+  renderUnavailable(memberId, reason) {
+    const member = this.state.payload?.analysis.members.find(item => item.tunnel_id === memberId);
+    $('pc-member-title').textContent = `${member ? shortName(member) : memberId || 'No source selection'} · physicochemistry unavailable`;
+    this.clearRendering(`${reason} Values are unavailable, not zero.`);
+  }
+
+  renderLoading(memberId) {
+    const member = this.state.payload?.analysis.members.find(item => item.tunnel_id === memberId);
+    $('pc-member-title').textContent = `${member ? shortName(member) : memberId} · loading physicochemistry…`;
+    this.clearRendering('Loading the selected tunnel; previous values have been cleared.');
+  }
+
+  currentSelection(generation, memberId, datasetId, contentKey) {
+    return generation === this.generation && this.state.selectedId === memberId
+      && this.state.payload?.dataset.id === datasetId && this.descriptor.content_key === contentKey;
+  }
+
   async selectTunnel(memberId) {
-    if (!this.available || !this.descriptor.members[memberId]) return;
+    // Invalidate both selection and colouring before every possible early return.
     const generation = ++this.generation;
+    this.colorGeneration += 1;
+    this.appliedColorMode = null;
+    const requestedStart = this.start;
+    this.clearSelectionData();
     const interactionStarted = performance.now();
-    $('pc-workspace').setAttribute('aria-busy', 'true');
     const contentKey = this.descriptor.content_key;
-    const datasetId = this.state.payload.dataset.id;
+    const datasetId = this.state.payload?.dataset.id;
+    $('pc-workspace').setAttribute('aria-busy', 'true');
+    if (!this.available || !this.descriptor.members[memberId]) {
+      const reason = this.descriptor.available
+        ? 'No physicochemistry record exists for this tunnel.'
+        : 'No physicochemical extension is declared for this dataset.';
+      this.renderUnavailable(memberId, reason);
+      try {
+        await this.state.viewer.selectLayer(memberId, [], null);
+        if (!this.currentSelection(generation, memberId, datasetId, contentKey)) return;
+        await this.applyTunnelColors();
+      } catch (error) {
+        if (this.currentSelection(generation, memberId, datasetId, contentKey)) {
+          this.notify('Physicochemistry unavailable-state error', error.message, true);
+        }
+      } finally {
+        if (this.currentSelection(generation, memberId, datasetId, contentKey)) {
+          $('pc-workspace').setAttribute('aria-busy', 'false');
+        }
+      }
+      return;
+    }
+    this.start = requestedStart;
+    this.renderLoading(memberId);
     const member = encodeURIComponent(memberId);
     const root = `/api/datasets/${encodeURIComponent(datasetId)}/physicochemistry/${member}`;
     try {
@@ -116,7 +178,7 @@ export class PhysicochemistryWorkspace {
         this.cached(this.cache, `${contentKey}:${memberId}:${this.property}:${this.start}`, `${root}/layers?property=${encodeURIComponent(this.property)}&start=${this.start}&limit=${this.limit}`),
         this.cached(this.cache, `${contentKey}:${memberId}:analytical`, `${root}/scalar-fields/mole:Charge?view=analytical&start=0&limit=10000`),
       ]);
-      if (generation !== this.generation || this.state.selectedId !== memberId) return;
+      if (!this.currentSelection(generation, memberId, datasetId, contentKey)) return;
       this.summary = summary; this.layers = layers; this.scalar = scalar;
       if (!layers.layers.some(layer => layer.layer_id === this.selectedLayerId)) {
         this.selectedLayerId = layers.layers[0]?.layer_id || null;
@@ -124,21 +186,30 @@ export class PhysicochemistryWorkspace {
       this.renderSummary();
       this.renderLayers();
       await this.renderPlot();
+      if (!this.currentSelection(generation, memberId, datasetId, contentKey)) return;
       const selectedLayer = layers.layers.find(layer => layer.layer_id === this.selectedLayerId);
       if (selectedLayer) await this.state.viewer.selectLayer(memberId,
         selectedLayer.point_indices.length ? selectedLayer.point_indices : selectedLayer.marker_point_indices,
         selectedLayer.layer_id);
+      if (!this.currentSelection(generation, memberId, datasetId, contentKey)) return;
       await this.applyTunnelColors();
+      if (!this.currentSelection(generation, memberId, datasetId, contentKey)) return;
       this.metrics.interactions.push({ kind: 'tunnel_selection', memberId, milliseconds: performance.now() - interactionStarted });
     } catch (error) {
-      if (generation === this.generation) this.notify('Physicochemistry loading error', error.message, true);
+      if (this.currentSelection(generation, memberId, datasetId, contentKey)) {
+        this.notify('Physicochemistry loading error', error.message, true);
+      }
     } finally {
-      if (generation === this.generation) $('pc-workspace').setAttribute('aria-busy', 'false');
+      if (this.currentSelection(generation, memberId, datasetId, contentKey)) {
+        $('pc-workspace').setAttribute('aria-busy', 'false');
+      }
     }
   }
 
   renderSummary() {
     if (!this.summary) return;
+    $('pc-open-provenance').disabled = false;
+    $('pc-raw-charge').disabled = false;
     const registry = new Map(this.summary.property_registry.map(item => [item.name, item]));
     $('pc-member-title').textContent = shortName(this.state.payload.analysis.members.find(item => item.tunnel_id === this.state.selectedId));
     $('pc-summary-namespaces').innerHTML = Object.entries(this.summary.namespaces).map(([namespace, block]) => `
@@ -206,14 +277,24 @@ export class PhysicochemistryWorkspace {
   }
 
   async selectLayer(layerId, source = 'layer table') {
-    if (!this.layers?.layers.some(layer => layer.layer_id === layerId)) return;
+    const layers = this.layers;
+    if (!layers?.layers.some(layer => layer.layer_id === layerId)) return;
+    const generation = this.generation;
+    const layerGeneration = ++this.layerGeneration;
+    const memberId = this.state.selectedId;
+    const datasetId = this.state.payload?.dataset.id;
+    const contentKey = this.descriptor.content_key;
     this.selectedLayerId = layerId;
     this.state.selectionSource = source;
     this.renderLayers();
     await this.renderPlot();
-    const layer = this.layers.layers.find(item => item.layer_id === layerId);
-    await this.state.viewer.selectLayer(this.state.selectedId,
+    const current = () => layerGeneration === this.layerGeneration
+      && this.currentSelection(generation, memberId, datasetId, contentKey);
+    if (!current()) return;
+    const layer = layers.layers.find(item => item.layer_id === layerId);
+    await this.state.viewer.selectLayer(memberId,
       layer.point_indices.length ? layer.point_indices : layer.marker_point_indices, layerId);
+    if (!current()) return;
     renderSelected(this.state);
   }
 
@@ -226,7 +307,7 @@ export class PhysicochemistryWorkspace {
       $('pc-color-legend').textContent = 'Categorical tunnel palette · geometry identity only';
       $('pc-color-legend').title = 'No physicochemical property is applied to molecular colors.';
       await this.updateAppearance(generation);
-      this.appliedColorMode = mode;
+      if (generation === this.colorGeneration) this.appliedColorMode = mode;
       return;
     }
     const contentKey = this.descriptor.content_key;
@@ -234,19 +315,22 @@ export class PhysicochemistryWorkspace {
     const members = this.state.payload.analysis.members;
     const registry = this.descriptor.property_registry.find(item => item.name === this.property);
     try {
-      const summaries = await Promise.all(members.map(member => {
+      const summaries = await Promise.all(members.map(async member => {
         const id = member.tunnel_id;
+        if (!this.descriptor.members[id]) return null;
         const url = `/api/datasets/${encodeURIComponent(datasetId)}/physicochemistry/${encodeURIComponent(id)}/summary`;
         return this.cached(this.summaryCache, `${contentKey}:${id}:summary`, url);
       }));
       if (generation !== this.colorGeneration) return;
-      const values = summaries.map(summary => summary.namespaces[this.colorNamespace].properties[this.property]);
-      const domain = propertyDomain(values.map(value => value.value), registry.legend_scale);
+      const values = summaries.map(summary => summary?.namespaces[this.colorNamespace].properties[this.property] || null);
+      const domain = propertyDomain(values.map(value => value?.value), registry.legend_scale);
       const colors = {}, missing = [];
       members.forEach((member, index) => {
         const value = values[index];
-        colors[member.tunnel_id] = Number.isFinite(value.value) ? propertyColor(value.value, domain) : PC_MISSING_COLOR;
-        if (!Number.isFinite(value.value)) missing.push(`${member.tunnel_id}: ${value.missing_reason}`);
+        colors[member.tunnel_id] = Number.isFinite(value?.value) ? propertyColor(value.value, domain) : PC_MISSING_COLOR;
+        if (!Number.isFinite(value?.value)) {
+          missing.push(`${member.tunnel_id}: ${value?.missing_reason || 'no physicochemistry record'}`);
+        }
       });
       this.state.colors = colors;
       const namespaceLabel = this.colorNamespace === 'summary' ? 'Original MOLE summary' : 'MOLE layer-weighted';
@@ -255,19 +339,26 @@ export class PhysicochemistryWorkspace {
         : `${namespaceLabel} · ${this.property} · all values unavailable; grey is not zero (${missing.length})`;
       $('pc-color-legend').title = `${registry.label}. Missing: ${missing.join('; ') || 'none'}. Scale is specific to this property and namespace.`;
       await this.updateAppearance(generation);
-      this.appliedColorMode = mode;
+      if (generation === this.colorGeneration) this.appliedColorMode = mode;
     } catch (error) {
       if (generation === this.colorGeneration) this.notify('Property colouring error', error.message, true);
     }
   }
 
   async updateAppearance(generation) {
-    if (generation !== this.colorGeneration) return;
-    await this.state.viewer.setTunnelColors(this.state.colors);
-    renderTunnelList(this.state);
-    renderMetrics(this.state);
-    renderSelected(this.state);
-    await this.state.refreshLegacyPlots?.();
+    const colors = { ...this.state.colors };
+    const update = async () => {
+      if (generation !== this.colorGeneration) return;
+      await this.state.viewer.setTunnelColors(colors);
+      if (generation !== this.colorGeneration) return;
+      renderTunnelList(this.state);
+      renderMetrics(this.state);
+      renderSelected(this.state);
+      await this.state.refreshLegacyPlots?.();
+    };
+    // A queued newer update always gets the final word, even if an older Mol* commit finishes late.
+    this.appearanceQueue = this.appearanceQueue.catch(() => {}).then(update);
+    return this.appearanceQueue;
   }
 
   async setProperty(property) {
@@ -281,10 +372,13 @@ export class PhysicochemistryWorkspace {
 
   async showRawCharge() {
     if (!this.summary) return;
+    const generation = this.generation;
     const datasetId = this.state.payload.dataset.id;
     const memberId = this.state.selectedId;
+    const contentKey = this.descriptor.content_key;
     const url = `/api/datasets/${encodeURIComponent(datasetId)}/physicochemistry/${encodeURIComponent(memberId)}/scalar-fields/mole:Charge?view=raw&start=0&limit=10000`;
-    const raw = await this.cached(this.cache, `${this.descriptor.content_key}:${memberId}:raw`, url);
+    const raw = await this.cached(this.cache, `${contentKey}:${memberId}:raw`, url);
+    if (!this.currentSelection(generation, memberId, datasetId, contentKey)) return;
     showScalarProvenance(raw);
   }
 

@@ -61,4 +61,8 @@ Then select *CYP3A4 comparative ensemble* and press **Load dataset**. The same r
 | Linux x86_64 | `start_tunnelome_workbench.sh` | system Python ≥ 3.11 (standard library only) |
 | Browser | any current WebGL-capable browser (Chrome, Edge, Firefox) | — |
 
+## 7. Security acceptance note for the beta.2 source candidate
+
+On POSIX, the desktop launcher tests verify mode `0700` for the per-user state directory and `0600` for `instance.json`, which contains the per-session shutdown token. These POSIX mode checks do **not** inspect Windows NTFS ACLs. Native Windows acceptance must confirm that the state directory and token file are readable only by the intended current user (and required system principals). Until that platform-specific check is performed, Windows session-token ACL acceptance is **NOT RUN**, not inferred from `os.open(..., 0o600)` or a Linux test.
+
 Next: [QUICKSTART.md](QUICKSTART.md) · Problems: [TROUBLESHOOTING.md](TROUBLESHOOTING.md)

@@ -46,8 +46,12 @@ def unassociated_provenance() -> dict[str, Any]:
 
 
 def _inventory_hash(entries: list[dict[str, Any]]) -> str:
-    unique = sorted({(entry["path"], entry["sha256"]) for entry in entries})
-    payload = [{"path": path, "sha256": digest} for path, digest in unique]
+    """Hash stable source identities and payload pins, never host paths."""
+    unique = sorted({(entry["source_id"], entry["sha256"]) for entry in entries})
+    payload = {
+        "source_inventory_identity_version": "1.0",
+        "sources": [{"source_id": source_id, "sha256": digest} for source_id, digest in unique],
+    }
     return hashlib.sha256(canonical_json_bytes(payload)).hexdigest()
 
 
@@ -276,7 +280,10 @@ def prepare_cyp3a4_source_dataset(manifest_path: str | Path, output_dir: str | P
     base = manifest_file.parent
     members = sorted(manifest["members"], key=lambda item: item["member_id"])
     primaries = {member["member_id"]: _primary_for_profile(_profile_path(member, base), "mole_xml") for member in members}
-    inventory = _inventory_hash([source_ref(path) for path in primaries.values()])
+    inventory = _inventory_hash([
+        {"source_id": f"{member_id}:mole_xml_primary", "sha256": sha256_file(path)}
+        for member_id, path in sorted(primaries.items())
+    ])
     records: list[dict[str, Any]] = []
     for member in members:
         identity = _identity(member)
@@ -376,7 +383,10 @@ def prepare_gpcr_source_dataset(run_dir: str | Path, representative_manifest_pat
     primary_files = sorted((run / "tunnels").glob("*/json/data.json"), key=lambda path: path.parts)
     if not primary_files:
         raise PhysicochemistryError("GPCR run contains no primary JSON sources")
-    inventory = _inventory_hash([source_ref(path) for path in primary_files])
+    inventory = _inventory_hash([
+        {"source_id": path.relative_to(run).as_posix(), "sha256": sha256_file(path)}
+        for path in primary_files
+    ])
     records: list[dict[str, Any]] = []
     shared_crosschecks: set[tuple[str, str]] = set()
     for primary in primary_files:
@@ -401,9 +411,6 @@ def prepare_gpcr_source_dataset(run_dir: str | Path, representative_manifest_pat
             scope = "representative_manifest" if member is not None else "full_run_only"
             provenance = _provenance_for_member(member, representative, manifest_file, inventory, scope)
             provenance["run_provenance"]["run_id"] = run.name
-            provenance["geometric_association"]["run_evidence_association"] = {
-                "status": "curated_attested", "run_evidence_present": False,
-            }
             pdb_profile = primary.parents[1] / "pdb" / "profile" / f"tunnel_{tunnel_id}.pdb"
             if member is not None:
                 declared_profile = resolve_source(member["mole_profile"], manifest_file.parent, "representative profile")
@@ -416,6 +423,13 @@ def prepare_gpcr_source_dataset(run_dir: str | Path, representative_manifest_pat
                 source_ref(pdb_profile, role="mole_profile"),
                 source_ref(manifest_file, role="representative_manifest"),
             ])
+            if member is not None and member.get("mole_run_evidence"):
+                run_path = resolve_source(member["mole_run_evidence"], manifest_file.parent, "mole_run_evidence")
+                crosschecks.append(source_ref(run_path, role="mole_run_evidence"))
+                association = _verify_cyp_run(member, manifest_file, pdb_profile)
+            else:
+                association = {"status": "curated_attested", "run_evidence_present": False}
+            provenance["geometric_association"]["run_evidence_association"] = association
             extension = read_mole_json(primary, tunnel_id, provenance, crosscheck_sources=crosschecks, _root=root)
             extension["provenance"]["geometric_association"]["profile_pdb_check"] = compare_profile_to_pdb(extension["profile"], pdb_profile)
             if any(ref.get("role") == "exception_xml" for ref in crosschecks):

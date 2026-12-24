@@ -7,6 +7,7 @@ import importlib.util
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import tomllib
 import unittest
@@ -31,10 +32,16 @@ class PackagingMetadataTests(unittest.TestCase):
         import tunnelome_gui
 
         pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-        self.assertEqual(pyproject["project"]["version"], "0.1.0b1")
-        self.assertEqual(tunnelome_gui.__version__, "0.1.0b1")
-        self.assertEqual(BUILD.PEP440_VERSION, "0.1.0b1")
-        self.assertEqual(BUILD.VERSION, "0.1.0-beta.1")
+        self.assertEqual(pyproject["project"]["version"], "0.1.0b2")
+        self.assertEqual(tunnelome_gui.__version__, "0.1.0b2")
+        self.assertEqual(BUILD.PEP440_VERSION, "0.1.0b2")
+        self.assertEqual(BUILD.VERSION, "0.1.0-beta.2")
+        sys.path.insert(0, str(REPO_ROOT / "packaging"))
+        try:
+            deb_build = load_module("build_linux_deb_14ar", REPO_ROOT / "packaging" / "build_linux_deb.py")
+        finally:
+            sys.path.pop(0)
+        self.assertEqual(deb_build._deb_version(BUILD.VERSION), "0.1.0~beta2-1")
         self.assertIn("tunnelome_gui*", pyproject["tool"]["setuptools"]["packages"]["find"]["include"])
         changelog = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
         self.assertIn("## [v0.1.0-alpha.3]", changelog)

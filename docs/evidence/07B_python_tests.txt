@@ -1,6 +1,6 @@
 === Tunnelome Workbench v0.1.0-alpha.2 - Task 07B Python test evidence ===
 Run date (UTC): 2026-12-21T21:41:27Z
-Python: Python 3.11.7 at /home/yevge/.pyenv/shims/python3
+Python: Python 3.11.7 at /home/user/.pyenv/shims/python3
 
 === 1. Repository self-contained suite (no external genuine fixtures) ===
 test_cross_entry_reuse_of_run_evidence_is_rejected (test_association.AssociationRejectionTests.test_cross_entry_reuse_of_run_evidence_is_rejected) ... skipped 'External genuine CYP3A4 fixtures not configured; set TUNNELOME_EXTERNAL_FIXTURES_DIR to an authorized fixture root (see docs/EXTERNAL_FIXTURES.md)'

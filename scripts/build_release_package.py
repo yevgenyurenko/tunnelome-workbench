@@ -26,8 +26,8 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
-VERSION = "0.1.0-beta.1"
-PEP440_VERSION = "0.1.0b1"
+VERSION = "0.1.0-beta.2"
+PEP440_VERSION = "0.1.0b2"
 RELEASE_DATE = "2026-12-24"
 PACKAGE_NAME = f"Tunnelome_Workbench_v{VERSION}"
 ARCHIVE_NAME = f"{PACKAGE_NAME}_Demonstrator.zip"
