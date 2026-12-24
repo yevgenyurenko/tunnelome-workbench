@@ -42,6 +42,9 @@ class PackagingMetadataTests(unittest.TestCase):
         finally:
             sys.path.pop(0)
         self.assertEqual(deb_build._deb_version(BUILD.VERSION), "0.1.0~beta2-1")
+        inno = (REPO_ROOT / "packaging" / "windows" / "tunnelome_workbench.iss").read_text(encoding="utf-8")
+        self.assertIn('#define AppVersion "0.1.0-beta.2"', inno)
+        self.assertIn("Tunnelome_Workbench_v0.1.0-beta.2_Windows_x64_Setup", inno)
         self.assertIn("tunnelome_gui*", pyproject["tool"]["setuptools"]["packages"]["find"]["include"])
         changelog = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
         self.assertIn("## [v0.1.0-alpha.3]", changelog)
