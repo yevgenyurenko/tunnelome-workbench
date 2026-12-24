@@ -9,9 +9,10 @@ from typing import Any
 
 from .physicochemistry import mapping_for_member, materialize_collection
 from .physicochemistry_model import (
-    LAYER_GEOMETRY_NAMES, PROPERTY_NAMES, atomic_write, load_json, write_json,
+    LAYER_GEOMETRY_NAMES, PROPERTY_NAMES, atomic_write, canonical_json_bytes,
+    load_json, write_json,
 )
-from .physicochemistry_source import build_source_analysis
+from .physicochemistry_source import build_source_analysis, build_source_analysis_from_records
 
 IDENTITY_COLUMNS = ("member_id", "pdb_id", "chain_id", "domain_id", "tunnel_id")
 
@@ -90,6 +91,48 @@ def _scalar_rows(records: list[dict[str, Any]], base: Path) -> list[list[Any]]:
                 mapped["missing_reason"] or "", "|".join(str(i) for i in mapped["zero_length_layer_indices"]),
             ])
     return rows
+
+PHYSICOCHEMISTRY_EXPORT_DOCUMENTS = (
+    "physicochemistry_source.json",
+    "physicochemistry_summary.csv",
+    "physicochemistry_layers.csv",
+    "physicochemistry_scalars.csv",
+)
+
+
+def physicochemistry_documents_from_records(
+    records: list[dict[str, Any]], base: str | Path, dataset_id: str, dataset_scope: str, *,
+    allow_content_addressed_reuse: bool = False,
+) -> dict[str, bytes]:
+    """Return the four deterministic PC documents without temporary files."""
+    root = Path(base).resolve()
+    analysis = build_source_analysis_from_records(
+        records, root, dataset_id, dataset_scope,
+        allow_content_addressed_reuse=allow_content_addressed_reuse,
+    )
+    property_header: list[Any] = []
+    for name in PROPERTY_NAMES:
+        property_header.extend([f"{name}_raw", f"{name}_missing_reason"])
+    return {
+        "physicochemistry_source.json": canonical_json_bytes(analysis),
+        "physicochemistry_summary.csv": _render_csv(
+            [*IDENTITY_COLUMNS, "namespace", "property", "raw", "value", "unit", "decimal_places", "missing_reason"],
+            _summary_rows(records),
+        ),
+        "physicochemistry_layers.csv": _render_csv(
+            [*IDENTITY_COLUMNS, "source_index", *[f"{name}_raw" for name in LAYER_GEOMETRY_NAMES],
+             "LocalMinimum_raw", "Bottleneck_raw", "Bottleneck_missing_reason", *property_header,
+             "residues_raw", "flow_indices_raw", "residue_flow_count", "het_residues_raw"],
+            _layer_rows(records, root),
+        ),
+        "physicochemistry_scalars.csv": _render_csv(
+            [*IDENTITY_COLUMNS, "point_index", "source_distance_raw", "field_id", "raw", "analytical_value",
+             "analytical_missing_reason", "display_allowed", "layer_index", "mapping_missing_reason",
+             "zero_length_layer_indices"],
+            _scalar_rows(records, root),
+        ),
+    }
+
 
 def write_physicochemistry_outputs(source_dataset_path: str | Path, output_dir: str | Path) -> dict[str, str]:
     """Write one analysis JSON and three raw-lexeme CSVs, never legacy outputs."""

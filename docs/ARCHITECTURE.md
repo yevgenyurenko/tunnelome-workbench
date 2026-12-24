@@ -26,6 +26,7 @@
 | `tunnelome_core/dataset_bundle.py` | Task 09B-3 secure relocatable dataset bundling: copies every SHA256-pinned source byte-for-byte to `sources/<aa>/<sha16>/<name>`, rewrites all pinned paths to relative POSIX paths, pins `bundle.json`, and verifies bundles fail-closed (hash/size/path/absolute-path checks). |
 | `tunnelome_core/physicochemistry_model.py`, `physicochemistry.py`, `physicochemistry_mapping.py` | Task 10-PC-B strict original-value MOLE XML/JSON adapters: exact raw lexemes, correctly rounded raw/value consistency, units/precision/missingness, closed schema versions, source/provenance validation, residue identity and Decimal layer mapping. |
 | `tunnelome_core/physicochemistry_source.py`, `physicochemistry_export.py`, `physicochemistry_bundle.py` | Independent full-run source preparation/analysis, separate deterministic exports and relocatable source bundles with representative/full-run provenance and post-relocation evidence validation. |
+| `tunnelome_gui/physicochemistry.py` | Task 10-PC-C lazy client-safe summary/layer/scalar DTOs, stable identities, deterministic in-memory exports and thread-safe byte-accounted bounded LRU storage. Content keys bind root generation, manifest SHA256 and PC payload hashes; geometry tolerances are excluded. |
 | `tunnelome_gui/data.py` | Read-only local dataset adapter: bundled synthetic, explicitly configured CYP3A4 root, or locally opened/registered prepared dataset bundles; schema, identity, shared-frame, safe-path, structure-format (PDB/mmCIF) and SHA256 checks; per-member display annotations (classification labels, MOLE subset chain) read from the validated manifest. |
 | `tunnelome_gui/server.py` | Loopback-only standard-library HTTP server for comparative JSON, vendored interface assets and the JSON same-origin `POST /api/datasets/open` bundle registration endpoint; no uploads or scientific recalculation. |
 | `tunnelome_gui/static/` | Mol*/Plotly workbench: shared selection/visibility state, molecular presets, exact exported plot arrays, sortable table, provenance and QC presentation. |
@@ -55,6 +56,24 @@ tunnelome_core.comparative.build_comparative_analysis()
   ├── Pairwise symmetric vertex-Hausdorff centerline matrix (Cartesian angstroms; dimensionless relative_tolerance)
   └── Atomic deterministic exports (JSON + 5 CSVs, LF endings, sorted keys)
 ```
+
+### Task 10-PC-C source-value branch
+
+```text
+verified manifest + optional PC member extension
+         │ strict import once per verified bundle generation
+         ├── unchanged geometry analysis / six legacy exports
+         └── PC capability descriptors only
+                    │ member summary / bounded property range / scalar request
+                    ▼
+         verify bundle before cache hit → pinned lazy payload SHA256
+                    ▼
+         byte-accounted LRU + cached Decimal mapping
+                    ▼
+         stable member/layer/point DTOs → Plotly + Mol* + deterministic PC exports
+```
+
+`build_comparative_analysis_from_import` is an I/O-free cache boundary used only after the same strict `import_ensemble` validation as the public builder. PC source values never enter tolerance-keyed geometry objects. Source-distance mapping and Cartesian arc-length display remain separate, and source-analysis eligibility is not derived from aligned-geometry eligibility.
 
 ## Comparative Export Schema (`1.1`) Unit Contract
 

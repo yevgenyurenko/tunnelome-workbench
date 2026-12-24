@@ -2,6 +2,20 @@
 
 All notable changes to Tunnelome Workbench are documented in this file.
 
+## [Unreleased — Task 10-PC-C] - 2026-12-24 (isolated branch `task/10-pc-c-physicochemistry-gui`)
+
+### Added
+- Polished original-value physicochemistry workspace with separate original/weighted summaries, raw precision/unit/missingness displays, interactive source-distance layer profiles, residue details, stable layer selection and property-specific Mol* colouring.
+- Lazy member summary, bounded layer/scalar range and deterministic PC export API routes; synchronized table/Plotly/Mol* tunnel/layer selection and genuine CYP3A4/GPCR acceptance harnesses.
+- Thread-safe byte-accounted bounded PC/geometry caches, verified bundle reuse across tolerance variants, per-read payload hash checks, client request deduplication and API/interaction/memory benchmarks.
+
+### Fixed
+- Representative-manifest run-evidence SHA256 is now compared with the actual pinned run-evidence payload rather than checking membership alone.
+- MOLE XML/JSON scientific selectors are distinguished from filesystem paths during ensemble bundling. Independently validated identical normalized values may share content-addressed bundle bytes without weakening non-bundle reuse rejection.
+
+### Unchanged / deferred
+- Legacy geometry algorithms, defaults, schemas, numerical arrays and six comparative exports remain unchanged. No aligned comparative property statistics, Task D implementation, new MOLE calculation, installer build, main merge or public push.
+
 ## [Unreleased — Task 10-PC-B] - 2026-12-23 (isolated branch `task/10-pc-b-original-value-import`)
 
 ### Added

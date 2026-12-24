@@ -51,6 +51,53 @@ export function showProvenance(member, analysis, structure, annotation = {}, bun
     <p class="scope-warning">Vertex-based geometric similarity is not biological equivalence. Radius, direction, path length, multiplicity and biological function are not inferred.</p>`);
 }
 
+export function showPhysicochemistryProvenance(summary) {
+  const provenance = summary.provenance;
+  const sourceRows = [summary.primary_source, ...summary.crosscheck_sources].map(source => `<tr>
+    <td>${escapeHtml(source.role || 'primary')}</td><td>${escapeHtml(source.path)}</td>
+    <td><code>${escapeHtml(source.sha256)}</code></td><td>${escapeHtml(String(source.size_bytes ?? '—'))}</td></tr>`).join('');
+  const missing = summary.availability.filter(item => item.status !== 'available');
+  const scalar = summary.scalar_fields[0];
+  openDialog('Original physicochemistry', 'SOURCE PROVENANCE & ELIGIBILITY', `
+    <h3>Stable identity</h3><dl>
+      <dt>Member</dt><dd><code>${escapeHtml(summary.identity.member_id)}</code></dd>
+      <dt>Structure / chain / domain / tunnel</dt><dd>${escapeHtml(summary.identity.pdb_id)} · ${escapeHtml(summary.identity.chain_id)} · ${escapeHtml(summary.identity.domain_id)} · ${escapeHtml(summary.identity.tunnel_id)}</dd>
+      <dt>Content key</dt><dd><code>${escapeHtml(summary.content_key)}</code></dd>
+      <dt>Parser</dt><dd>${escapeHtml(summary.parser.name)} ${escapeHtml(summary.parser.version)}</dd>
+      <dt>MOLE / semantics</dt><dd>${escapeHtml(summary.source_semantics.mole_version)} · ${escapeHtml(summary.source_semantics.property_semantics_version)}<br><code>${escapeHtml(summary.source_semantics.semantics_reference)}</code></dd>
+      <dt>Source selector</dt><dd><code>${escapeHtml(summary.source_semantics.source_selector)}</code> · index ${summary.source_semantics.tunnel_source_index}</dd>
+      <dt>Chemicalize predictor</dt><dd>${escapeHtml(String(summary.source_semantics.chemicalize_predictor_version))} · ${escapeHtml(summary.source_semantics.chemicalize_predictor_missing_reason)}</dd>
+    </dl>
+    <h3>Independent eligibility axes</h3><dl>
+      <dt>Original source analysis</dt><dd>${summary.eligibility.source_analysis.eligible ? 'eligible' : 'not eligible'} · ${escapeHtml(summary.eligibility.source_analysis.basis)}</dd>
+      <dt>Aligned geometry</dt><dd>${summary.eligibility.aligned_geometry.accepted_in_this_dataset ? 'accepted' : 'rejected'} · ${escapeHtml(summary.eligibility.aligned_geometry.status)}</dd>
+      <dt>Representative manifest</dt><dd>${escapeHtml(provenance.representative_manifest.membership)} · run evidence ${escapeHtml(provenance.representative_manifest.run_evidence_membership)}</dd>
+      <dt>Source integrity</dt><dd>${escapeHtml(provenance.source_integrity.status)} · inventory ${escapeHtml(provenance.source_integrity.source_inventory_membership)}</dd>
+      <dt>Geometric association</dt><dd>profile/PDB ${escapeHtml(provenance.geometric_association.profile_pdb_check.status)} · run ${escapeHtml(provenance.geometric_association.run_evidence_association.status)}</dd>
+      <dt>Full-run scope</dt><dd>${escapeHtml(provenance.run_provenance.scope)}</dd>
+    </dl><p class="scope-warning">${escapeHtml(summary.eligibility.note)} A geometry rejection does not convert verified original values to missing or zero.</p>
+    <h3>Separate property namespaces</h3>${Object.values(summary.namespaces).map(block => `<p><strong>${escapeHtml(block.label)}</strong><br>${escapeHtml(block.description)}</p>`).join('')}
+    <p>Every displayed number retains its raw source lexeme, semantic unit ID, source-lexeme decimal precision and missing reason. MOLE source distances use <code>_source_units</code>; Cartesian geometric arc lengths are ångströms and never control layer ownership.</p>
+    <h3>Availability & point Charge</h3><p>${missing.map(item => `${escapeHtml(item.level)}.${escapeHtml(item.property)}: ${escapeHtml(item.status)} / ${escapeHtml(item.reason)}`).join('<br>') || 'All reviewed summary and layer values are available.'}</p>
+    <p><strong>Point Charge:</strong> analytical encoding ${escapeHtml(scalar.analytical_series.encoding)} · reason ${escapeHtml(scalar.analytical_series.missing_reason)} · display allowed ${scalar.display_allowed}. Raw series is provenance-only. Summary and layer Charge remain valid source-table values.</p>
+    <h3>Configuration projection</h3><p>Missing reason: ${escapeHtml(String(summary.config_missing_reason))}. Portable omissions: ${escapeHtml(summary.config_projection_omissions.join(', ') || 'none')}.</p><details><summary>Show portable source Config</summary><pre>${escapeHtml(JSON.stringify(summary.config, null, 2))}</pre></details>
+    <h3>Pinned sources</h3><table class="provenance-files"><thead><tr><th>Role</th><th>Portable name</th><th>SHA256</th><th>Bytes</th></tr></thead><tbody>${sourceRows}</tbody></table>
+    <h3>Scope</h3><p>No unit conversion, missing-value interpolation, aligned comparative property statistics, electrostatic-potential derivation, biological inference or new MOLE calculation is performed.</p>`);
+}
+
+export function showScalarProvenance(raw) {
+  const rows = raw.points.slice(0, 100).map(point => `<tr><td>${point.source_index}</td>
+    <td>${escapeHtml(point.source_distance.raw)}</td><td>${escapeHtml(String(point.geometric_arc_length_angstrom))}</td>
+    <td>${escapeHtml(point.value?.raw ?? '—')}</td><td>${escapeHtml(point.missing_reason || 'present')}</td>
+    <td>${escapeHtml(point.layer_id || point.mapping_missing_reason || '—')}</td></tr>`).join('');
+  openDialog('Raw point Charge provenance', 'PROVENANCE-ONLY SCALAR FIELD', `
+    <p class="scope-warning">${escapeHtml(raw.warning)} These values cannot be selected as an analytical colour scale and are never called electrostatic potential. Valid summary and layer Charge are separate.</p>
+    <dl><dt>Field</dt><dd><code>${escapeHtml(raw.field.field_id)}</code></dd><dt>Analytical display</dt><dd>disabled · ${escapeHtml(raw.field.analytical_series.missing_reason)}</dd>
+      <dt>Charge sources</dt><dd>${escapeHtml(String(raw.field.charge_source_count))}</dd><dt>Mapping basis</dt><dd>${escapeHtml(raw.mapping_basis)}</dd></dl>
+    <table class="provenance-files"><thead><tr><th>Point</th><th>MOLE Distance (source units)</th><th>Geometric arc (Å)</th><th>Raw Charge</th><th>Missing reason</th><th>Layer / mapping</th></tr></thead><tbody>${rows}</tbody></table>
+    ${raw.points.length > 100 ? `<p class="muted">Showing 100 of ${raw.points.length} provenance rows; deterministic scalar export contains all rows.</p>` : ''}`);
+}
+
 function formatTolerance(value) {
   return Number.isFinite(Number(value)) ? Number(value).toLocaleString('en-US', { maximumFractionDigits: 6 }) : '—';
 }
@@ -143,6 +190,7 @@ export function showHelp(catalog) {
     <p>Aligned structures may be PDB or mmCIF; Mol* parses each structure with its declared format (mmCIF via <code>mmcif</code>) in the shared reference frame, preserving tunnel–structure associations.</p>
     <h3>Scientific conventions</h3><ul><li>Geometric coordinates, arc lengths and Hausdorff distances: ångströms (Å).</li><li>MOLE stored distances and radii: unverified source units, preserved verbatim.</li><li>Bottlenecks: existing core configuration and point indices; diamonds mark their positions.</li><li>Rendering uses standard PDB transport at 0.001 Å coordinate precision and mmCIF author coordinates verbatim; full-precision exported values remain in plots, tables and provenance.</li><li>Classification labels are attested external labels pinned by SHA256; they are not independently computed, biologically verified or biological-equivalence claims.</li></ul>
     <p class="scope-warning">Geometric similarity is not biological equivalence. No tunnel detection, alignment, clustering, consensus inference, statistical inference, or unit conversion is performed.</p>
+    <h3>Original physicochemistry</h3><p>PC-extended prepared bundles add separate original and layer-weighted summaries, exact-precision layer profiles, residue information and source provenance. MOLE source Distance remains in source units and is never substituted by Cartesian arc length. Missing values are explicit, never zero. Raw GPCR default-zero point Charge is provenance-only; valid summary/layer Charge remains available. No aligned property statistics or biological inference is performed.</p>
     <h3>Local-only operation</h3><p>The Python server binds to loopback and serves vendored open-source assets. It does not upload datasets. Restricted genuine fixtures are never included in the Git repository.</p>`);
 }
 

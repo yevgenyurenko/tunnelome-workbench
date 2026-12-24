@@ -3,6 +3,7 @@ import { MolecularViewport } from './viewer.js';
 import { pairDescription, renderHeatmap, renderRadiusPlot } from './plots.js';
 import { filteredMembers, renderMetrics, renderSelected, renderSummary, renderTunnelList } from './ui.js';
 import { closeDialog, showDatasetQc, showHelp, showProvenance } from './provenance.js';
+import { PhysicochemistryWorkspace } from './physicochemistry.js';
 
 const $ = id => document.getElementById(id);
 const EXPORT_LABELS = {
@@ -21,8 +22,11 @@ const state = {
   annotations: {}, bundle: null,
   structureById: new Map(), structureAssociations: {}, structureCache: new Map(),
   loading: false, plotQueue: Promise.resolve(), viewer: null,
+  physicochemistry: null, refreshLegacyPlots: null,
 };
-state.viewer = new MolecularViewport($('molstar-viewport'), (id, source) => selectTunnel(id, source));
+state.viewer = new MolecularViewport($('molstar-viewport'), (id, source, details) => selectTunnel(id, source, true, details));
+state.refreshLegacyPlots = () => refreshPlots();
+state.physicochemistry = new PhysicochemistryWorkspace(state, fetchJson, showNotice);
 
 async function fetchJson(url) {
   const response = await fetch(url, { cache: 'no-store' });
@@ -175,6 +179,7 @@ async function loadDataset(id, options = {}) {
     }
     state.colors = Object.fromEntries(payload.analysis.members.map((member, index) => [member.tunnel_id, TUNNEL_COLORS[index % TUNNEL_COLORS.length]]));
     state.visibility = Object.fromEntries(payload.analysis.members.map(member => [member.tunnel_id, true]));
+    state.physicochemistry.reset(payload, options.keepSelection);
     state.selectedId = previousSelected && payload.analysis.members.some(member => member.tunnel_id === previousSelected)
       ? previousSelected
       : payload.analysis.members[0].tunnel_id;
@@ -204,6 +209,7 @@ async function loadDataset(id, options = {}) {
     applyVisibility(false);
     await state.viewer.select(state.selectedId);
     await refreshPlots();
+    await state.physicochemistry.selectTunnel(state.selectedId);
     $('pair-readout').textContent = 'Select a cell to inspect a pair.';
   } catch (error) {
     showNotice('Could not load dataset', `${error.message} No partial dataset was substituted.`, true);
@@ -244,7 +250,7 @@ function refreshPlots() {
     if (!state.payload) return;
     await Promise.all([
       renderRadiusPlot($('radius-plot'), state.payload.analysis.members, state.colors, state.visibility, state.selectedId,
-        (id, source, point) => selectTunnel(id, `${source} · point ${point.customdata[2]}`)),
+        (id, source, point) => selectTunnel(id, `${source} · point ${point.customdata[2]}`, true, { pointIndex: point.customdata[2] })),
       renderHeatmap($('similarity-plot'), state.payload.analysis, state.colors, state.selectedId, (id, result) => {
         $('pair-readout').textContent = pairDescription(result);
         selectTunnel(id, 'similarity heatmap');
@@ -254,12 +260,18 @@ function refreshPlots() {
   return state.plotQueue;
 }
 
-function selectTunnel(id, source = 'interface', updatePlots = true) {
+async function selectTunnel(id, source = 'interface', updatePlots = true, details = null) {
   if (!state.payload?.analysis.members.some(member => member.tunnel_id === id)) return;
   state.selectedId = id;
   state.selectionSource = source;
   renderSelected(state);
-  state.viewer.select(id).catch(error => showNotice('3D selection error', error.message, true));
+  await state.viewer.select(id).catch(error => showNotice('3D selection error', error.message, true));
+  await state.physicochemistry.selectTunnel(id);
+  if (Number.isInteger(details?.pointIndex)) {
+    const point = state.physicochemistry.scalar?.points.find(item => item.source_index === details.pointIndex);
+    const layerId = point?.layer_id || point?.zero_length_layer_ids?.[0];
+    if (layerId) await state.physicochemistry.selectLayer(layerId, '3D viewer point');
+  }
   if (updatePlots) refreshPlots();
 }
 
@@ -406,5 +418,6 @@ async function initialize() {
   }
 }
 
-window.tunnelomeApp = { state, loadDataset, openPreparedDataset, selectTunnel, refreshPlots, filteredMembers };
+window.tunnelomeApp = { state, loadDataset, openPreparedDataset, selectTunnel, refreshPlots, filteredMembers,
+  physicochemistry: state.physicochemistry };
 initialize();

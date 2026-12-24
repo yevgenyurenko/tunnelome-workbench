@@ -7,6 +7,7 @@ import json
 import math
 import os
 import re
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -14,11 +15,17 @@ from tunnelome_core.comparative import (
     DEFAULT_ABSOLUTE_TOLERANCE,
     DEFAULT_RELATIVE_TOLERANCE,
     SCHEMA_VERSION,
-    build_comparative_analysis,
+    build_comparative_analysis_from_import,
     comparative_csv_documents,
 )
 from tunnelome_core.dataset_bundle import DatasetBundleError, verify_bundle
+from tunnelome_core.ensemble import import_ensemble
+from tunnelome_core.physicochemistry_model import resolve_source, sha256_file
 from tunnelome_core.mmcif import MMcifStructureError, read_mmcif_atoms_text
+from .physicochemistry import (
+    PC_CACHE_TOTAL_BYTES, BoundedLRU, PhysicochemistryStore,
+    PhysicochemistryStoreError,
+)
 
 EXTERNAL_FIXTURES_ENV = "TUNNELOME_EXTERNAL_FIXTURES_DIR"
 _MMCIF_SUFFIXES = {".cif", ".mmcif"}
@@ -131,10 +138,14 @@ class DatasetLoader:
             Path(datasets_dir).expanduser().resolve() if datasets_dir else None
         )
         self.synthetic_dir = self.repo_root / "examples" / "synthetic_ensemble"
-        self._cache: dict[tuple[str, float, float], dict[str, Any]] = {}
+        self._cache = BoundedLRU("geometry", 8, PC_CACHE_TOTAL_BYTES, PC_CACHE_TOTAL_BYTES)
+        self._imports = BoundedLRU("validated_imports", 4, PC_CACHE_TOTAL_BYTES, PC_CACHE_TOTAL_BYTES)
         self._structure_data: dict[str, dict[str, dict[str, Any]]] = {}
         self._structure_metadata: dict[str, dict[str, dict[str, Any]]] = {}
+        self._analysis_by_dataset: dict[str, tuple[str, dict[str, Any]]] = {}
+        self._context_lock = threading.RLock()
         self._bundles: dict[str, dict[str, Any]] = {}
+        self.physicochemistry = PhysicochemistryStore(self._physicochemistry_context)
         self._discover_bundles()
 
     @staticmethod
@@ -221,9 +232,10 @@ class DatasetLoader:
             "label": str(meta.get("label") or dataset_id),
             "description": str(meta.get("description") or ""),
         }
-        self._cache = {
-            key: value for key, value in self._cache.items() if key[0] != dataset_id
-        }
+        self._cache.invalidate_dataset(dataset_id)
+        self._imports.invalidate_dataset(dataset_id)
+        self.physicochemistry.cache.invalidate_dataset(dataset_id)
+        self._analysis_by_dataset.pop(dataset_id, None)
         return {
             "dataset_id": dataset_id,
             "catalog_entry": self._bundle_catalog_entry(dataset_id, self._bundles[dataset_id]),
@@ -359,6 +371,101 @@ class DatasetLoader:
             )
         return {"schema_version": SCHEMA_VERSION, "datasets": datasets}
 
+    def _dataset_location(self, dataset_id: str) -> tuple[Path, dict[str, Any] | None]:
+        if dataset_id == "synthetic":
+            return self.synthetic_dir, None
+        if dataset_id == "cyp3a4":
+            directory = self._cyp3a4_dir()
+            if directory is None:
+                raise DatasetError(
+                    self.catalog()["datasets"][1]["reason"], status=409,
+                    code="genuine_data_not_configured",
+                )
+            return directory, None
+        if dataset_id in self._bundles:
+            bundle_directory = self._bundles[dataset_id]["directory"]
+            try:
+                metadata = verify_bundle(bundle_directory)
+            except DatasetBundleError as exc:
+                raise DatasetError(
+                    f"Prepared dataset bundle verification failed: {exc}",
+                    status=422, code="invalid_dataset_bundle",
+                ) from exc
+            return Path(str(metadata["manifest_path"])).parent, metadata
+        raise DatasetError(
+            "Unknown dataset. Choose Synthetic, CYP3A4 or open a prepared dataset bundle.",
+            status=404, code="dataset_not_found",
+        )
+
+    @staticmethod
+    def _manifest(directory: Path) -> dict[str, Any]:
+        try:
+            manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise DatasetError(f"Validated manifest could not be read: {exc}") from exc
+        if not isinstance(manifest, dict):
+            raise DatasetError("Dataset manifest must be a JSON object.")
+        return manifest
+
+    @staticmethod
+    def _import_size(imported: Any) -> int:
+        point_count = sum(len(profile.points) for profile in imported.raw_profiles.values())
+        point_count += sum(len(profile.points) for profile in imported.transformed_profiles.values())
+        serialized = json.dumps(
+            [imported.ensemble, imported.qc_report, imported.physicochemistry_members],
+            sort_keys=True, allow_nan=False,
+        ).encode("utf-8")
+        return len(serialized) + point_count * 512
+
+    def _get_import(self, dataset_id: str, directory: Path, manifest: dict[str, Any],
+                    manifest_sha256: str, *, reuse: bool) -> tuple[Any, bool]:
+        with self._context_lock:
+            if reuse:
+                found, cached = self._imports.get(dataset_id)
+                if found and cached[0] == directory and cached[1] == manifest_sha256:
+                    return cached[2], True
+            imported = import_ensemble(directory / "manifest.json")
+            self._imports.put(
+                dataset_id, (directory, manifest_sha256, imported), dataset_id=dataset_id,
+                size=self._import_size(imported),
+            )
+            return imported, False
+
+    @staticmethod
+    def _verify_pc_sources(manifest: dict[str, Any], directory: Path) -> None:
+        for member in manifest.get("members", []):
+            extension = member.get("physicochemistry") if isinstance(member, dict) else None
+            if not isinstance(extension, dict):
+                continue
+            for kind in ("primary_source", "layer_collection", "profile"):
+                reference = extension.get(kind)
+                if isinstance(reference, dict) and "path" in reference:
+                    resolve_source(reference, directory, f"{member.get('member_id')}.{kind}")
+            for reference in extension.get("crosscheck_sources", []):
+                resolve_source(reference, directory, f"{member.get('member_id')}.crosscheck")
+
+    def _physicochemistry_context(self, dataset_id: str) -> dict[str, Any]:
+        directory, bundle_meta = self._dataset_location(dataset_id)
+        manifest = self._manifest(directory)
+        manifest_sha256 = (bundle_meta or {}).get("manifest_sha256") or sha256_file(directory / "manifest.json")
+        content_key = self.physicochemistry.content_key(directory, manifest_sha256, manifest)
+        imported, reused = self._get_import(
+            dataset_id, directory, manifest, manifest_sha256, reuse=True,
+        )
+        if reused and bundle_meta is None:
+            self._verify_pc_sources(manifest, directory)
+        cached_analysis = self._analysis_by_dataset.get(dataset_id)
+        if cached_analysis and cached_analysis[0] == content_key:
+            analysis = cached_analysis[1]
+        else:
+            analysis = build_comparative_analysis_from_import(imported)
+            self._analysis_by_dataset[dataset_id] = (content_key, analysis)
+        return {
+            "dataset_id": dataset_id, "directory": directory, "manifest": manifest,
+            "manifest_sha256": manifest_sha256, "content_key": content_key,
+            "imported": imported, "analysis": analysis, "bundle_verified": bundle_meta is not None,
+        }
+
     def load(
         self,
         dataset_id: str,
@@ -372,43 +479,22 @@ class DatasetLoader:
         relative = _coerce_tolerance(
             relative_tolerance, DEFAULT_RELATIVE_TOLERANCE, "relative_tolerance"
         )
-        key = (dataset_id, absolute, relative)
-        if key in self._cache:
-            return self._cache[key]
-        bundle_meta: dict[str, Any] | None = None
-        if dataset_id == "synthetic":
-            directory = self.synthetic_dir
-        elif dataset_id == "cyp3a4":
-            directory = self._cyp3a4_dir()
-            if directory is None:
-                raise DatasetError(
-                    self.catalog()["datasets"][1]["reason"],
-                    status=409,
-                    code="genuine_data_not_configured",
-                )
-        elif dataset_id in self._bundles:
-            bundle_directory = self._bundles[dataset_id]["directory"]
-            try:
-                bundle_meta = verify_bundle(bundle_directory)
-            except DatasetBundleError as exc:
-                raise DatasetError(
-                    f"Prepared dataset bundle verification failed: {exc}",
-                    status=422,
-                    code="invalid_dataset_bundle",
-                ) from exc
-            directory = Path(str(bundle_meta["manifest_path"])).parent
-        else:
-            raise DatasetError(
-                "Unknown dataset. Choose Synthetic, CYP3A4 or open a prepared dataset bundle.",
-                status=404,
-                code="dataset_not_found",
-            )
-        manifest = directory / "manifest.json"
+        directory, bundle_meta = self._dataset_location(dataset_id)
+        manifest_path = directory / "manifest.json"
+        manifest = self._manifest(directory)
+        manifest_sha256 = (bundle_meta or {}).get("manifest_sha256") or sha256_file(manifest_path)
+        content_key = self.physicochemistry.content_key(directory, manifest_sha256, manifest)
+        key = (dataset_id, content_key, absolute, relative)
         try:
-            analysis = build_comparative_analysis(
-                manifest,
-                absolute_tolerance=absolute,
-                relative_tolerance=relative,
+            imported, _reused = self._get_import(
+                dataset_id, directory, manifest, manifest_sha256,
+                reuse=bundle_meta is not None,
+            )
+            found, cached = self._cache.get(key)
+            if found:
+                return cached
+            analysis = build_comparative_analysis_from_import(
+                imported, absolute_tolerance=absolute, relative_tolerance=relative,
             )
         except Exception as exc:
             detail = _validation_detail(exc, directory)
@@ -417,12 +503,13 @@ class DatasetLoader:
                 "directory and its SHA256-pinned files; no partial dataset was loaded."
             ) from exc
         self._validate_analysis(analysis)
+        self._analysis_by_dataset[dataset_id] = (content_key, analysis)
         structures, structure_data, associations = self._deduplicate_structures(directory, analysis)
         self._structure_data[dataset_id] = structure_data
         self._structure_metadata[dataset_id] = {
             item["structure_id"]: item for item in structures
         }
-        member_annotations = self._member_annotations(manifest)
+        member_annotations = self._member_annotations(manifest_path)
         catalog_entry = next(
             (item for item in self.catalog()["datasets"] if item["id"] == dataset_id),
             None,
@@ -452,6 +539,12 @@ class DatasetLoader:
             "analysis": analysis,
             "structures": structures,
             "structure_associations": associations,
+            "physicochemistry": self.physicochemistry.descriptor({
+                "dataset_id": dataset_id, "directory": directory, "manifest": manifest,
+                "manifest_sha256": manifest_sha256, "content_key": content_key,
+                "imported": imported, "analysis": analysis,
+                "bundle_verified": bundle_meta is not None,
+            }),
             "exports": {
                 "documents": list(EXPORT_DOCUMENTS),
                 "endpoint": f"/api/datasets/{dataset_id}/exports/{{filename}}",
@@ -476,7 +569,7 @@ class DatasetLoader:
             },
         }
         json.dumps(payload, allow_nan=False)
-        self._cache[key] = payload
+        self._cache.put(key, payload, dataset_id=dataset_id)
         return payload
 
     def _deduplicate_structures(
@@ -535,6 +628,8 @@ class DatasetLoader:
 
     def get_structure(self, dataset_id: str, structure_id: str) -> dict[str, Any]:
         """Return one verified aligned PDB payload on demand (not embedded in dataset JSON)."""
+        if dataset_id in self._bundles:
+            self._dataset_location(dataset_id)  # verify before every bundled structure cache hit
         if dataset_id not in self._structure_metadata:
             self.load(dataset_id)
         metadata = self._structure_metadata.get(dataset_id, {}).get(structure_id)
@@ -552,6 +647,46 @@ class DatasetLoader:
                 code="structure_hash_changed",
             )
         return {**metadata, "data": record["data"], "format": record["format"]}
+
+    def _pc_call(self, dataset_id: str, operation: Any) -> Any:
+        try:
+            return operation()
+        except PhysicochemistryStoreError as exc:
+            raise DatasetError(str(exc), status=exc.status, code=exc.code) from exc
+        except DatasetError:
+            raise
+        except Exception as exc:
+            detail = _validation_detail(exc, self.repo_root)
+            raise DatasetError(
+                f"Physicochemistry validation rejected {dataset_id}: {detail}. "
+                "No stale or partial scientific values were served.",
+                status=422, code="physicochemistry_invalid",
+            ) from exc
+
+    def physicochemistry_summary(self, dataset_id: str, member_id: str) -> dict[str, Any]:
+        return self._pc_call(dataset_id, lambda: self.physicochemistry.summary(dataset_id, member_id))
+
+    def physicochemistry_layers(self, dataset_id: str, member_id: str, property_name: str,
+                                start: Any = 0, limit: Any = 500) -> dict[str, Any]:
+        return self._pc_call(dataset_id, lambda: self.physicochemistry.layers(
+            dataset_id, member_id, property_name, start, limit,
+        ))
+
+    def physicochemistry_scalar_field(self, dataset_id: str, member_id: str, field_id: str,
+                                      view: str, start: Any = 0, limit: Any = 5000) -> dict[str, Any]:
+        return self._pc_call(dataset_id, lambda: self.physicochemistry.scalar_field(
+            dataset_id, member_id, field_id, view, start, limit,
+        ))
+
+    def export_physicochemistry_document(self, dataset_id: str, filename: str) -> tuple[bytes, str]:
+        return self._pc_call(dataset_id, lambda: self.physicochemistry.export_document(dataset_id, filename))
+
+    def physicochemistry_diagnostics(self, dataset_id: str) -> dict[str, Any]:
+        self._pc_call(dataset_id, lambda: self._physicochemistry_context(dataset_id))
+        return {
+            "dataset_id": dataset_id, "physicochemistry": self.physicochemistry.diagnostics(),
+            "geometry_cache": self._cache.diagnostics(), "import_cache": self._imports.diagnostics(),
+        }
 
     def export_document(
         self,

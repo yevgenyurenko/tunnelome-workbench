@@ -107,6 +107,18 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
 
         return single("absolute_tolerance"), single("relative_tolerance")
 
+    @staticmethod
+    def _query_single(query: dict[str, list[str]], name: str, default: Any = None,
+                      *, required: bool = False) -> Any:
+        values = query.get(name)
+        if not values:
+            if required:
+                raise DatasetError(f"Provide one {name} query parameter.", status=400, code="invalid_query")
+            return default
+        if len(values) != 1:
+            raise DatasetError(f"Provide only one {name} query parameter.", status=400, code="invalid_query")
+        return values[0]
+
     def do_GET(self) -> None:  # noqa: N802 - stdlib handler API
         parsed = urlsplit(self.path)
         path = unquote(parsed.path)
@@ -125,6 +137,23 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
                         parts[0],
                         absolute_tolerance=absolute,
                         relative_tolerance=relative,
+                    ))
+                elif len(parts) == 2 and parts[1] == "physicochemistry":
+                    self._json(self.loader.physicochemistry_diagnostics(parts[0]))
+                elif len(parts) == 4 and parts[1] == "physicochemistry" and parts[2] == "exports":
+                    body, media_type = self.loader.export_physicochemistry_document(parts[0], parts[3])
+                    self._bytes(body, media_type, filename=parts[3])
+                elif len(parts) == 4 and parts[1] == "physicochemistry" and parts[3] == "summary":
+                    self._json(self.loader.physicochemistry_summary(parts[0], parts[2]))
+                elif len(parts) == 4 and parts[1] == "physicochemistry" and parts[3] == "layers":
+                    self._json(self.loader.physicochemistry_layers(
+                        parts[0], parts[2], self._query_single(query, "property", required=True),
+                        self._query_single(query, "start", 0), self._query_single(query, "limit", 500),
+                    ))
+                elif len(parts) == 5 and parts[1] == "physicochemistry" and parts[3] == "scalar-fields":
+                    self._json(self.loader.physicochemistry_scalar_field(
+                        parts[0], parts[2], parts[4], self._query_single(query, "view", "analytical"),
+                        self._query_single(query, "start", 0), self._query_single(query, "limit", 5000),
                     ))
                 elif len(parts) == 3 and parts[1] == "structures":
                     self._json(self.loader.get_structure(parts[0], parts[2]))

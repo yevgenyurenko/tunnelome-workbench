@@ -56,6 +56,21 @@ _RUN_EVIDENCE_RADIUS_TOLERANCE = 0.0055
 MMCIF_STRUCTURE_SUFFIXES = (".cif", ".mmcif")
 
 
+def _is_content_addressed_pc_payload(reference: dict[str, Any], _base: Path) -> bool:
+    """Recognize only verified-bundle-style normalized payload locations.
+
+    Every member still undergoes independent primary-source consistency before
+    this deduplicated reference is accepted. Ordinary shared member payloads
+    remain rejected outside a content-addressed dataset bundle.
+    """
+    declared = reference.get("path")
+    digest = reference.get("sha256")
+    if not isinstance(declared, str) or not isinstance(digest, str):
+        return False
+    match = re.fullmatch(r"sources/([0-9a-f]{2})/([0-9a-f]{16})/[^/]+", declared)
+    return bool(match and digest.startswith(match.group(2)) and match.group(1) == match.group(2)[:2])
+
+
 class EnsembleImportError(ValueError):
     """Raised for invalid manifests or members; carries structured QC evidence."""
 
@@ -1348,7 +1363,8 @@ def import_ensemble(manifest_path: str | Path) -> EnsembleImportResult:
                     if isinstance(reference, dict) and "path" in reference:
                         owner_key = (kind, reference["path"])
                         previous = normalized_owners.get(owner_key)
-                        if previous is not None and previous != member_id:
+                        if previous is not None and previous != member_id \
+                                and not _is_content_addressed_pc_payload(reference, path.resolve().parent):
                             raise ValueError(
                                 f"member-specific normalized {kind} payload is reused by "
                                 f"{previous} and {member_id}"

@@ -194,9 +194,22 @@ def _validate_crosschecks(extension: dict[str, Any], tunnel_id: str, base: Path,
                         actual = actual.lower()
                     if actual != expected_identity:
                         raise PhysicochemistryError(f"representative member identity differs for {key}")
-                expected = "present" if member.get("mole_run_evidence") else "absent"
+                declared_run = member.get("mole_run_evidence")
+                expected = "present" if declared_run else "absent"
                 if provenance["run_evidence_membership"] != expected:
                     raise PhysicochemistryError("representative run-evidence membership is inconsistent")
+                # Membership alone is insufficient: bind the exact representative
+                # manifest pin to the actual crosschecked run-evidence payload.
+                if expected == "present":
+                    if not isinstance(declared_run, dict) or run_reference is None \
+                            or declared_run.get("sha256") != run_reference.get("sha256"):
+                        raise PhysicochemistryError(
+                            "representative manifest run-evidence SHA256 differs from pinned run evidence"
+                        )
+                elif run_reference is not None:
+                    raise PhysicochemistryError(
+                        "run evidence is pinned although the representative manifest declares it absent"
+                    )
             elif provenance["membership"] == "non_member" and member is not None:
                 raise PhysicochemistryError("full-run-only record is present in representative manifest")
             results.append({"status": "passed", "role": role, "membership": provenance["membership"]})
@@ -463,14 +476,30 @@ def _cover(coverage: dict[str, Any], level: str, properties: dict[str, Any]) -> 
 def build_source_analysis(source_dataset_path: str | Path, *,
                           allow_content_addressed_reuse: bool = False) -> dict[str, Any]:
     source_path = Path(source_dataset_path).resolve()
-    base = source_path.parent
     dataset = load_json(source_path)
     require_keys(dataset, {"source_dataset_schema_version", "dataset_id", "dataset_scope", "records"}, "source_dataset")
     if dataset["source_dataset_schema_version"] != SOURCE_DATASET_SCHEMA_VERSION:
         raise PhysicochemistryError(f"unsupported source dataset schema: {dataset['source_dataset_schema_version']!r}")
-    if dataset["dataset_scope"] not in {"cyp3a4_prepared_full", "gpcr_p07700_full_run", "other_reviewed_source_scope"}:
+    return build_source_analysis_from_records(
+        dataset["records"], source_path.parent, dataset["dataset_id"], dataset["dataset_scope"],
+        allow_content_addressed_reuse=allow_content_addressed_reuse,
+    )
+
+
+def build_source_analysis_from_records(
+    records: list[dict[str, Any]], base: str | Path, dataset_id: str, dataset_scope: str, *,
+    allow_content_addressed_reuse: bool = False,
+) -> dict[str, Any]:
+    """Validate already identified records using the unchanged source-analysis path.
+
+    This explicit export boundary avoids rewriting a temporary source dataset. It
+    performs the same full scientific validation as ``build_source_analysis``.
+    """
+    base = Path(base).resolve()
+    if dataset_scope not in {"cyp3a4_prepared_full", "gpcr_p07700_full_run", "other_reviewed_source_scope"}:
         raise PhysicochemistryError("unreviewed source dataset scope")
-    records = dataset["records"]
+    if not isinstance(dataset_id, str) or not dataset_id:
+        raise PhysicochemistryError("source dataset_id must be a nonempty string")
     if not isinstance(records, list) or not records:
         raise PhysicochemistryError("source dataset records must be a nonempty array")
     seen_ids: set[str] = set()
@@ -601,8 +630,8 @@ def build_source_analysis(source_dataset_path: str | Path, *,
             item["expected_count"] = expected[level]
             item["coverage_fraction"] = item["available_count"] / expected[level] if expected[level] else 0.0
     return {
-        "analysis_schema_version": "1.0", "dataset_id": dataset["dataset_id"],
-        "dataset_scope": dataset["dataset_scope"], "status": "pass",
+        "analysis_schema_version": "1.0", "dataset_id": dataset_id,
+        "dataset_scope": dataset_scope, "status": "pass",
         "operation": "original_value_source_analysis",
         "counts": {
             "record_count": len(records), "domain_count": len({r["identity"]["domain_id"] for r in records}),
