@@ -54,6 +54,7 @@ class ApiAcceptance:
         self.thread.start()
         self.base = f"http://127.0.0.1:{self.server.server_address[1]}"
         self.checks = []
+        self.completed_datasets = 0
 
     def close(self):
         self.server.shutdown()
@@ -173,10 +174,11 @@ class ApiAcceptance:
                    "CSV weighted namespace raw value")
         diagnostics, _ = self.request(f"{root}/physicochemistry")
         pc_diagnostics = diagnostics["physicochemistry"]
-        self.check(pc_diagnostics["payload_reads"] == 2, "only two lazy member payload reads before property switching",
+        expected_reads = (self.completed_datasets + 1) * 2
+        self.check(pc_diagnostics["payload_reads"] == expected_reads, "two lazy payload reads per dataset before property switching",
                    pc_diagnostics["payload_reads"])
-        self.check(pc_diagnostics["mapping_computations"] == 1, "layer mapping computed once per member",
-                   pc_diagnostics["mapping_computations"])
+        self.check(pc_diagnostics["mapping_computations"] == self.completed_datasets + 1,
+                   "layer mapping computed once per member", pc_diagnostics["mapping_computations"])
         result = {
             "dataset": self.current, "dataset_id": dataset_id, "bundle_id": opened["bundle"]["bundle_id"],
             "member_id": member_id, "checks": list(self.checks),
@@ -190,6 +192,7 @@ class ApiAcceptance:
             "process_max_rss_kib_so_far": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
         }
         (self.output_dir / f"{expected['slug']}_api.json").write_text(json.dumps(result, indent=2) + "\n")
+        self.completed_datasets += 1
         return result
 
 
