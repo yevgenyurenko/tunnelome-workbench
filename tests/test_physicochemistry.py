@@ -12,7 +12,8 @@ from decimal import Decimal
 from pathlib import Path
 
 from tunnelome_core.physicochemistry import (
-    assert_primary_consistency, mapping_for_member, read_mole_json, read_mole_xml,
+    assert_primary_consistency, compare_profile_to_pdb, import_member_extension,
+    mapping_for_member, materialize_collection, read_mole_json, read_mole_xml,
     validate_member_extension, verify_gzip_pair,
 )
 from tunnelome_core.physicochemistry_bundle import create_source_bundle, verify_source_bundle
@@ -23,7 +24,8 @@ from tests.test_import_prepare import build_prepared_cyp
 from tunnelome_core.physicochemistry_mapping import map_layers_to_points, source_quantum
 from tunnelome_core.physicochemistry_export import write_physicochemistry_outputs
 from tunnelome_core.physicochemistry_model import (
-    PhysicochemistryError, load_json, source_value, validate_source_value, write_json,
+    PhysicochemistryError, load_json, sha256_file, source_ref, source_value,
+    validate_source_value, write_json,
 )
 from tunnelome_core.physicochemistry_source import (
     _write_normalized, build_source_analysis, prepare_gpcr_ensemble_extension, unassociated_provenance,
@@ -345,6 +347,129 @@ class AdapterTests(unittest.TestCase):
             verify_gzip_pair(self.json, compressed)
 
 
+class ProvenanceEvidenceTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.dataset_path = make_dataset(self.root)
+        self.dataset = json.loads(self.dataset_path.read_text(encoding="utf-8"))
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def evidenced_record(self, manifest_member_update=None):
+        record = copy.deepcopy(self.dataset["records"][0])
+        extension = record["physicochemistry"]
+        profile = materialize_collection(extension, "profile", self.root)
+        pdb = self.root / "synthetic_profile.pdb"
+        lines = []
+        for point in profile["points"]:
+            geometry = point["geometry"]
+            lines.append(
+                "HETATM" + " " * 24
+                + f"{float(geometry['X']['raw']):8.3f}{float(geometry['Y']['raw']):8.3f}"
+                + f"{float(geometry['Z']['raw']):8.3f}{float(geometry['Distance']['raw']):6.3f}"
+                + f"{float(geometry['Radius']['raw']):6.3f}"
+            )
+        pdb.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        profile_reference = source_ref(pdb, role="mole_profile")
+        manifest_member = dict(record["identity"])
+        manifest_member["mole_profile"] = source_ref(pdb, role="mole_profile")
+        if manifest_member_update:
+            manifest_member.update(manifest_member_update)
+        manifest = {
+            "schema_version": "1.1", "ensemble_id": "synthetic-representative",
+            "members": [manifest_member],
+        }
+        manifest_path = self.root / "representative.json"
+        write_json(manifest_path, manifest)
+        manifest_reference = source_ref(manifest_path, role="representative_manifest")
+        extension["crosscheck_sources"] = [manifest_reference, profile_reference]
+        provenance = extension["provenance"]
+        provenance["representative_manifest"].update(
+            membership="member", manifest_id=manifest["ensemble_id"],
+            manifest_sha256=sha256_file(manifest_path), profile_sha256_verified=True,
+            run_evidence_membership="absent",
+        )
+        provenance["geometric_association"]["profile_pdb_check"] = compare_profile_to_pdb(profile, pdb)
+        provenance["run_provenance"].update(
+            scope="representative_manifest", run_id=manifest["ensemble_id"],
+        )
+        return record
+
+    def assert_import_rejected(self, record, pattern):
+        member = dict(record["identity"])
+        member["physicochemistry"] = record["physicochemistry"]
+        with self.assertRaisesRegex(PhysicochemistryError, pattern):
+            import_member_extension(member, self.root)
+
+    def test_valid_member_profile_evidence_imports_and_analyzes(self):
+        record = self.evidenced_record()
+        member = dict(record["identity"])
+        member["physicochemistry"] = record["physicochemistry"]
+        self.assertIs(import_member_extension(member, self.root), record["physicochemistry"])
+        self.dataset["records"][0] = record
+        write_json(self.dataset_path, self.dataset)
+        analysis = build_source_analysis(self.dataset_path)
+        self.assertEqual(analysis["provenance_counts"]["representative_member_count"], 1)
+        self.assertEqual(analysis["provenance_counts"]["profile_pdb_passed_count"], 1)
+        self.assertEqual(analysis["provenance_counts"]["independently_verified_count"], 0)
+
+    def test_unsupported_independent_claim_rejected_by_import_and_analysis(self):
+        record = copy.deepcopy(self.dataset["records"][0])
+        record["physicochemistry"]["provenance"]["geometric_association"]["run_evidence_association"] = {
+            "status": "independently_verified", "run_evidence_present": True,
+        }
+        record["physicochemistry"]["crosscheck_sources"] = []
+        self.assert_import_rejected(record, "independent run verification requires")
+        self.dataset["records"][0] = record
+        write_json(self.dataset_path, self.dataset)
+        with self.assertRaisesRegex(PhysicochemistryError, "independent run verification requires"):
+            build_source_analysis(self.dataset_path)
+
+    def test_profile_and_membership_assertions_require_their_roles(self):
+        record = self.evidenced_record()
+        record["physicochemistry"]["crosscheck_sources"] = [
+            ref for ref in record["physicochemistry"]["crosscheck_sources"]
+            if ref["role"] != "mole_profile"
+        ]
+        self.assert_import_rejected(record, "passed profile/PDB check requires")
+        record = self.evidenced_record()
+        record["physicochemistry"]["crosscheck_sources"] = [
+            ref for ref in record["physicochemistry"]["crosscheck_sources"]
+            if ref["role"] != "representative_manifest"
+        ]
+        self.assert_import_rejected(record, "representative membership requires")
+
+    def test_profile_measurements_and_manifest_identity_must_match_evidence(self):
+        record = self.evidenced_record()
+        record["physicochemistry"]["provenance"]["geometric_association"]["profile_pdb_check"]["point_count"] += 1
+        self.assert_import_rejected(record, "recorded profile/PDB provenance differs")
+        record = self.evidenced_record()
+        record["physicochemistry"]["provenance"]["representative_manifest"]["manifest_id"] = "false-id"
+        self.assert_import_rejected(record, "manifest ID differs")
+        record = self.evidenced_record({"chain_id": "B"})
+        self.assert_import_rejected(record, "member identity differs for chain_id")
+
+    def test_duplicate_required_evidence_role_is_ambiguous(self):
+        record = self.evidenced_record()
+        profile = next(ref for ref in record["physicochemistry"]["crosscheck_sources"]
+                       if ref["role"] == "mole_profile")
+        record["physicochemistry"]["crosscheck_sources"].append(copy.deepcopy(profile))
+        self.assert_import_rejected(record, "ambiguous multiple pinned references")
+
+    def test_unassociated_and_attested_synthetic_records_remain_legitimate(self):
+        for status in ("not_assessed", "curated_attested"):
+            record = copy.deepcopy(self.dataset["records"][0])
+            record["physicochemistry"]["provenance"]["geometric_association"]["run_evidence_association"] = {
+                "status": status, "run_evidence_present": False,
+            }
+            member = dict(record["identity"])
+            member["physicochemistry"] = record["physicochemistry"]
+            with self.subTest(status=status):
+                self.assertIs(import_member_extension(member, self.root), record["physicochemistry"])
+
+
 class MappingTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -367,6 +492,17 @@ class MappingTests(unittest.TestCase):
         result = map_layers_to_points(layers, self.points, quantum=Decimal("0.001"))
         self.assertEqual(result["point_mappings"][2]["layer_index"], 1)
         self.assertEqual(result["point_mappings"][2]["zero_length_layer_indices"], [2])
+        self.assertEqual(result["point_mappings"][3]["missing_reason"], "unmapped_tail")
+
+    def test_trailing_zero_marker_gap_does_not_move_positive_terminal_endpoint(self):
+        layers = [self.layers[0], self.layers[2], copy.deepcopy(self.layers[1])]
+        for index, layer in enumerate(layers):
+            layer["source_index"] = index
+        layers[2]["geometry"]["StartDistance"]["raw"] = "2.0005"
+        layers[2]["geometry"]["EndDistance"]["raw"] = "2.0005"
+        result = map_layers_to_points(layers, self.points, quantum=Decimal("0.001"))
+        self.assertEqual(result["point_mappings"][2]["layer_index"], 1)
+        self.assertIsNone(result["point_mappings"][2]["missing_reason"])
         self.assertEqual(result["point_mappings"][3]["missing_reason"], "unmapped_tail")
 
     def test_all_zero_length_layers_have_explicit_no_interval_reason(self):
@@ -408,6 +544,18 @@ class BundleAndExportTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def make_bundle(self, label="bundle"):
+        source = self.root / f"{label}-source"
+        source.mkdir()
+        dataset = make_dataset(source)
+        return Path(create_source_bundle(dataset, self.root / label)["bundle_dir"])
+
+    def mutate_index(self, bundle, mutation):
+        path = bundle / "source_bundle.json"
+        index = json.loads(path.read_text(encoding="utf-8"))
+        mutation(index)
+        write_json(path, index)
+
     def test_bundle_relocation_and_analysis_are_exact(self):
         for source_format in ("mole_xml", "mole_json"):
             source_dir = self.root / source_format
@@ -438,6 +586,85 @@ class BundleAndExportTests(unittest.TestCase):
             finally:
                 target.write_bytes(original)
 
+    def test_bundle_removed_source_index_entry_is_rejected(self):
+        bundle = self.make_bundle()
+        def remove_profile(index):
+            entry = next(item for item in index["files"]
+                         if item["path"].startswith("sources/") and item["path"].endswith("/profile.json"))
+            index["files"].remove(entry)
+        self.mutate_index(bundle, remove_profile)
+        with self.assertRaisesRegex(PhysicochemistryError, "inventory mismatch"):
+            verify_source_bundle(bundle)
+
+    def test_bundle_dataset_identity_mutation_is_rejected(self):
+        bundle = self.make_bundle()
+        self.mutate_index(bundle, lambda index: index.update(dataset_id="false-id"))
+        with self.assertRaisesRegex(PhysicochemistryError, "dataset identity differs"):
+            verify_source_bundle(bundle)
+
+    def test_bundle_unindexed_extra_file_is_rejected(self):
+        bundle = self.make_bundle()
+        (bundle / "extra.txt").write_text("unindexed\n", encoding="utf-8")
+        with self.assertRaisesRegex(PhysicochemistryError, "inventory mismatch"):
+            verify_source_bundle(bundle)
+
+    def test_bundle_strict_index_and_mandatory_reference_pins(self):
+        mutations = (
+            ("unknown-field", lambda index: index.update(unreviewed=True)),
+            ("missing-size", lambda index: index["files"][0].pop("size_bytes")),
+            ("analysis-ref", lambda index: index["analysis"].update(size_bytes=0)),
+            ("verification-counts", lambda index: index["verification"].update(counts={})),
+        )
+        for label, mutation in mutations:
+            bundle = self.make_bundle(f"strict-{label}")
+            self.mutate_index(bundle, mutation)
+            with self.subTest(mutation=label), self.assertRaises(PhysicochemistryError):
+                verify_source_bundle(bundle)
+
+    def test_bundle_cross_platform_path_aliases_are_rejected(self):
+        aliases = (
+            "../source_dataset.json", "./source_dataset.json", "sources//profile.json",
+            "sources/./profile.json", "sources\\profile.json", "C:/temp/profile.json",
+            "C:temp/profile.json", "//server/share/profile.json", "CON/profile.json",
+            "sources/profile.json ", "sources/profile.json.",
+        )
+        for position, alias in enumerate(aliases):
+            bundle = self.make_bundle(f"alias-{position}")
+            self.mutate_index(bundle, lambda index, value=alias: index["files"][0].update(path=value))
+            with self.subTest(alias=alias), self.assertRaises(PhysicochemistryError):
+                verify_source_bundle(bundle)
+
+    def test_bundle_absolute_local_strings_reject_on_creation(self):
+        values = ("/tmp/source", "//server/share", "\\\\server\\share", "C:/temp", "C:temp", "~/source")
+        for position, value in enumerate(values):
+            source = self.root / f"absolute-{position}-source"
+            source.mkdir()
+            dataset = make_dataset(source)
+            payload = json.loads(dataset.read_text(encoding="utf-8"))
+            payload["dataset_id"] = value
+            write_json(dataset, payload)
+            with self.subTest(value=value), self.assertRaises(PhysicochemistryError):
+                create_source_bundle(dataset, self.root / f"absolute-{position}-bundle")
+
+    def test_bundle_symlink_policy_rejects_file_and_directory_links(self):
+        bundle = self.make_bundle()
+        try:
+            (bundle / "file-link").symlink_to(bundle / "source_dataset.json")
+        except OSError as exc:
+            self.skipTest(f"symlink creation unavailable: {exc}")
+        with self.assertRaisesRegex(PhysicochemistryError, "symlinks are forbidden"):
+            verify_source_bundle(bundle)
+        (bundle / "file-link").unlink()
+        (bundle / "directory-link").symlink_to(bundle / "sources", target_is_directory=True)
+        with self.assertRaisesRegex(PhysicochemistryError, "symlinks are forbidden"):
+            verify_source_bundle(bundle)
+
+    def test_bundle_case_folded_inventory_collision_is_rejected(self):
+        bundle = self.make_bundle()
+        (bundle / "SOURCE_DATASET.JSON").write_bytes((bundle / "source_dataset.json").read_bytes())
+        with self.assertRaisesRegex(PhysicochemistryError, "case-folded bundle path collision"):
+            verify_source_bundle(bundle)
+
     def test_deterministic_exports_and_analytical_nulls(self):
         dataset = make_dataset(self.root)
         first = write_physicochemistry_outputs(dataset, self.root / "export1")
@@ -452,6 +679,24 @@ class BundleAndExportTests(unittest.TestCase):
         summary = (self.root / "export1" / "physicochemistry_summary.csv").read_text()
         self.assertIn("layer_weighted,Hydropathy,-0.13", summary)
         self.assertIn("summary,Hydropathy,-0.05", summary)
+
+    def test_nested_index_named_source_remains_in_exact_inventory(self):
+        source = self.root / "index-name-source"
+        source.mkdir()
+        dataset = make_dataset(source)
+        renamed = source / "source_bundle.json"
+        (source / "data.json").rename(renamed)
+        payload = json.loads(dataset.read_text(encoding="utf-8"))
+        for record in payload["records"]:
+            reference = record["physicochemistry"]["primary_source"]
+            reference["path"] = str(renamed)
+            reference["origin_path"] = str(renamed)
+        write_json(dataset, payload)
+        bundle = Path(create_source_bundle(dataset, self.root / "index-name-bundle")["bundle_dir"])
+        index = json.loads((bundle / "source_bundle.json").read_text(encoding="utf-8"))
+        self.assertTrue(any(item["path"].startswith("sources/") and item["path"].endswith("/source_bundle.json")
+                            for item in index["files"]))
+        self.assertEqual(verify_source_bundle(bundle)["status"], "pass")
 
     def test_nested_pinned_source_is_not_silently_ignored(self):
         dataset = make_dataset(self.root)

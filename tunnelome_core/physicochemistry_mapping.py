@@ -64,7 +64,9 @@ def map_layers_to_points(
 
     positive = [item for item in intervals if not item["zero"]]
     first_start = intervals[0]["start"]
-    final_end = intervals[-1]["end"]
+    # A trailing zero marker is not an interval endpoint, even when its start is
+    # separated from the last positive layer by an allowed source-quantum gap.
+    final_end = positive[-1]["end"] if positive else intervals[-1]["end"]
     mappings: list[dict[str, Any]] = []
     zero_counts: dict[str, int] = {}
     for point_index, distance in enumerate(distances):

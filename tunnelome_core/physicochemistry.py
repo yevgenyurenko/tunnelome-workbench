@@ -493,6 +493,10 @@ def import_member_extension(member: dict[str, Any], base: str | Path) -> dict[st
         return None
     validate_member_extension(extension, base)
     assert_primary_consistency(extension, member["tunnel_id"], base)
+    # Import here avoids a module cycle: source preparation uses this module's
+    # readers, while asserted provenance must undergo the same evidence checks.
+    from .physicochemistry_source import _identity, _validate_crosschecks
+    _validate_crosschecks(extension, member["tunnel_id"], Path(base), identity=_identity(member))
     return extension
 
 def compare_profile_to_pdb(profile: dict[str, Any], pdb_path: str | Path) -> dict[str, Any]:

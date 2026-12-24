@@ -504,4 +504,3 @@ def validate_provenance(value: Any, context: str = "provenance") -> dict[str, An
     if scope in expected and membership != expected[scope]:
         raise PhysicochemistryError(f"{context} run scope {scope} conflicts with representative membership {membership}")
     return value
-

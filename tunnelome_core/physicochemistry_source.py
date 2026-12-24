@@ -125,7 +125,31 @@ def _validate_crosschecks(extension: dict[str, Any], tunnel_id: str, base: Path,
     results: list[dict[str, Any]] = []
     primary = resolve_source(extension["primary_source"], base, "primary_source")
     references = extension["crosscheck_sources"]
-    profile_reference = next((ref for ref in references if ref.get("role") == "mole_profile"), None)
+
+    def pinned_role(role: str) -> dict[str, Any] | None:
+        matches = [reference for reference in references if reference.get("role") == role]
+        if len(matches) > 1:
+            raise PhysicochemistryError(f"ambiguous multiple pinned references for role {role}")
+        return matches[0] if matches else None
+
+    profile_reference = pinned_role("mole_profile")
+    manifest_reference = pinned_role("representative_manifest")
+    run_reference = pinned_role("mole_run_evidence")
+    provenance = extension["provenance"]
+    representative = provenance["representative_manifest"]
+    geometric = provenance["geometric_association"]
+    if geometric["profile_pdb_check"]["status"] == "passed" and profile_reference is None:
+        raise PhysicochemistryError("passed profile/PDB check requires pinned mole_profile evidence")
+    if representative["membership"] in {"member", "non_member"} and manifest_reference is None:
+        raise PhysicochemistryError("representative membership requires pinned representative_manifest evidence")
+    if representative["run_evidence_membership"] == "present" and run_reference is None:
+        raise PhysicochemistryError("declared representative run evidence requires pinned mole_run_evidence")
+    association = geometric["run_evidence_association"]
+    if association["status"] == "independently_verified" and run_reference is None:
+        raise PhysicochemistryError("independent run verification requires pinned mole_run_evidence")
+    if association["run_evidence_present"] != (run_reference is not None):
+        raise PhysicochemistryError("run-evidence presence declaration differs from pinned references")
+
     for reference in references:
         role = reference.get("role")
         path = resolve_source(reference, base, f"crosscheck {role}")
@@ -147,12 +171,29 @@ def _validate_crosschecks(extension: dict[str, Any], tunnel_id: str, base: Path,
             if provenance["manifest_sha256"] != sha256_file(path):
                 raise PhysicochemistryError("representative manifest hash differs from provenance")
             manifest = load_json(path)
-            members = {item["member_id"]: item for item in manifest["members"]}
+            if manifest.get("schema_version") != "1.1" or not isinstance(manifest.get("members"), list):
+                raise PhysicochemistryError("representative manifest has unsupported schema or members")
+            if provenance["manifest_id"] != manifest.get("ensemble_id"):
+                raise PhysicochemistryError("representative manifest ID differs from provenance")
+            member_items = manifest["members"]
+            member_ids = [item.get("member_id") for item in member_items if isinstance(item, dict)]
+            if len(member_ids) != len(member_items) \
+                    or any(not isinstance(item, str) or not item for item in member_ids) \
+                    or len(set(member_ids)) != len(member_ids):
+                raise PhysicochemistryError("representative manifest member IDs are missing or duplicated")
+            members = {item["member_id"]: item for item in member_items}
             member = members.get(identity["member_id"])
             if provenance["membership"] == "member":
                 if member is None or profile_reference is None \
                         or member["mole_profile"]["sha256"] != profile_reference["sha256"]:
                     raise PhysicochemistryError("representative member/profile pin is inconsistent")
+                for key in ("pdb_id", "chain_id", "domain_id", "tunnel_id"):
+                    actual = member.get(key)
+                    expected_identity = identity[key]
+                    if key == "pdb_id" and isinstance(actual, str):
+                        actual = actual.lower()
+                    if actual != expected_identity:
+                        raise PhysicochemistryError(f"representative member identity differs for {key}")
                 expected = "present" if member.get("mole_run_evidence") else "absent"
                 if provenance["run_evidence_membership"] != expected:
                     raise PhysicochemistryError("representative run-evidence membership is inconsistent")

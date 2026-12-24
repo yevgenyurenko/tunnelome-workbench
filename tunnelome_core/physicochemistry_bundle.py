@@ -2,23 +2,33 @@
 from __future__ import annotations
 import copy
 import re
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
 from .dataset_bundle import _copy_verified, _iter_pinned_sources, _safe_component, _slug
 from .physicochemistry_model import (
-    SOURCE_BUNDLE_SCHEMA_VERSION, PhysicochemistryError, load_json, sha256_file, write_json,
+    SOURCE_BUNDLE_SCHEMA_VERSION, PhysicochemistryError, canonical_json_bytes, load_json,
+    require_keys, sha256_file, write_json,
 )
 from .physicochemistry_source import build_source_analysis
 
 _DATASET_NAME = "source_dataset.json"
 _ANALYSIS_NAME = "physicochemistry_source.json"
 _INDEX_NAME = "source_bundle.json"
+_SHA256_RE = re.compile(r"[0-9a-f]{64}\Z")
+_INDEX_KEYS = {
+    "source_bundle_schema_version", "bundle_id", "dataset_id", "dataset_scope",
+    "input_source_dataset_sha256", "source_dataset", "analysis", "verification", "files",
+}
+_WINDOWS_RESERVED = {
+    "CON", "PRN", "AUX", "NUL", *(f"COM{index}" for index in range(1, 10)),
+    *(f"LPT{index}" for index in range(1, 10)),
+}
 
 
 def _portable_path_violations(node: Any, pointer: str = "source_dataset") -> list[tuple[str, str]]:
-    """Frozen absolute-path policy with only declared JSON/XPath selector exemptions."""
-    absolute = re.compile(r"^(?:[A-Za-z]:[\\/]|/|\\\\)")
+    """Reject local paths on either POSIX or Windows, except declared selectors."""
+    absolute = re.compile(r"^(?:[A-Za-z]:|[\\/]|~[\\/])")
     found: list[tuple[str, str]] = []
     if isinstance(node, dict):
         for key in sorted(node):
@@ -30,25 +40,74 @@ def _portable_path_violations(node: Any, pointer: str = "source_dataset") -> lis
     elif isinstance(node, list):
         for item in node:
             found.extend(_portable_path_violations(item, pointer + "[*]"))
-    elif isinstance(node, str) and absolute.match(node.strip()) and not node.startswith("//"):
+    elif isinstance(node, str) and absolute.match(node.strip()):
         found.append((pointer, node))
     return found
 
 
+def _portable_relative_path(declared: Any, context: str) -> PurePosixPath:
+    if not isinstance(declared, str) or not declared or declared != declared.strip() or "\0" in declared:
+        raise PhysicochemistryError(f"invalid portable bundle path at {context}: {declared!r}")
+    if "\\" in declared:
+        raise PhysicochemistryError(f"backslash is not portable in bundle path at {context}: {declared}")
+    relative = PurePosixPath(declared)
+    windows = PureWindowsPath(declared)
+    if relative.is_absolute() or windows.drive or windows.root or relative.as_posix() != declared \
+            or not relative.parts or any(part in {"", ".", ".."} for part in relative.parts):
+        raise PhysicochemistryError(f"non-canonical/escaping bundle path at {context}: {declared}")
+    for part in relative.parts:
+        if part.endswith((" ", ".")) or any(ord(character) < 32 for character in part) \
+                or any(character in '<>:"|?*' for character in part) \
+                or part.split(".", 1)[0].upper() in _WINDOWS_RESERVED:
+            raise PhysicochemistryError(f"non-portable bundle path component at {context}: {part!r}")
+    return relative
+
+
 def _relative_source(root: Path, declared: str, context: str) -> Path:
-    relative = Path(declared)
-    if relative.is_absolute() or ".." in relative.parts or not relative.parts:
-        raise PhysicochemistryError(f"unsafe bundle source path at {context}: {declared}")
-    resolved = (root / relative).resolve()
+    relative = _portable_relative_path(declared, context)
+    candidate = root.joinpath(*relative.parts)
+    current = root
+    for part in relative.parts:
+        current = current / part
+        if current.is_symlink():
+            raise PhysicochemistryError(f"bundle symlinks are forbidden at {context}: {declared}")
+    resolved = candidate.resolve()
     if root not in resolved.parents or not resolved.is_file():
         raise PhysicochemistryError(f"missing/escaping bundle source at {context}: {declared}")
     return resolved
 
 
+def _actual_files(root: Path) -> dict[str, Path]:
+    actual: dict[str, Path] = {}
+    folded: set[str] = set()
+    for path in root.rglob("*"):
+        if path.is_symlink():
+            raise PhysicochemistryError(f"bundle symlinks are forbidden: {path.relative_to(root).as_posix()}")
+        if not path.is_file():
+            if not path.is_dir():
+                raise PhysicochemistryError(f"special bundle entries are forbidden: {path.name}")
+            continue
+        relative = path.relative_to(root).as_posix()
+        _portable_relative_path(relative, "bundle inventory")
+        if relative == _INDEX_NAME:
+            continue
+        folded_path = relative.casefold()
+        if folded_path in folded:
+            raise PhysicochemistryError(f"case-folded bundle path collision: {relative}")
+        folded.add(folded_path)
+        actual[relative] = path
+    return actual
+
+
 def _source_dataset(path: Path) -> dict[str, Any]:
     dataset = load_json(path)
-    if dataset.get("source_dataset_schema_version") != "1.0" or not dataset.get("records"):
-        raise PhysicochemistryError("unsupported or empty source dataset")
+    require_keys(dataset, {"source_dataset_schema_version", "dataset_id", "dataset_scope", "records"},
+                 "source_dataset")
+    if dataset["source_dataset_schema_version"] != "1.0" \
+            or not isinstance(dataset["dataset_id"], str) or not dataset["dataset_id"] \
+            or not isinstance(dataset["dataset_scope"], str) or not dataset["dataset_scope"] \
+            or not isinstance(dataset["records"], list) or not dataset["records"]:
+        raise PhysicochemistryError("unsupported, unidentified, or empty source dataset")
     return dataset
 
 
@@ -97,11 +156,8 @@ def create_source_bundle(source_dataset_path: str | Path, output_dir: str | Path
     analysis = build_source_analysis(bundled_path, allow_content_addressed_reuse=True)
     analysis_hash = write_json(destination / _ANALYSIS_NAME, analysis)
     files: list[dict[str, Any]] = []
-    for path in sorted(destination.rglob("*")):
-        if not path.is_file() or path.name == _INDEX_NAME:
-            continue
-        files.append({"path": path.relative_to(destination).as_posix(),
-                      "sha256": sha256_file(path), "size_bytes": path.stat().st_size})
+    for relative, path in _actual_files(destination).items():
+        files.append({"path": relative, "sha256": sha256_file(path), "size_bytes": path.stat().st_size})
     files.sort(key=lambda item: item["path"])
     index = {
         "source_bundle_schema_version": SOURCE_BUNDLE_SCHEMA_VERSION,
@@ -122,54 +178,102 @@ def create_source_bundle(source_dataset_path: str | Path, output_dir: str | Path
 
 
 def verify_source_bundle(bundle_dir: str | Path) -> dict[str, Any]:
-    root = Path(bundle_dir).resolve()
+    bundle_path = Path(bundle_dir)
+    if bundle_path.is_symlink():
+        raise PhysicochemistryError("source bundle root must not be a symlink")
+    root = bundle_path.resolve()
     index_path = root / _INDEX_NAME
-    if not index_path.is_file():
-        raise PhysicochemistryError("not a source bundle: missing source_bundle.json")
+    if index_path.is_symlink() or not index_path.is_file():
+        raise PhysicochemistryError("not a regular source bundle index: missing source_bundle.json")
     index = load_json(index_path)
-    if index.get("source_bundle_schema_version") != SOURCE_BUNDLE_SCHEMA_VERSION:
+    require_keys(index, _INDEX_KEYS, "source_bundle")
+    if index["source_bundle_schema_version"] != SOURCE_BUNDLE_SCHEMA_VERSION:
         raise PhysicochemistryError("unsupported source bundle schema")
-    files = index.get("files")
+    if not isinstance(index["bundle_id"], str) or _slug(index["bundle_id"]) != index["bundle_id"]:
+        raise PhysicochemistryError("source bundle ID must be a canonical slug")
+    if not isinstance(index["input_source_dataset_sha256"], str) \
+            or not _SHA256_RE.fullmatch(index["input_source_dataset_sha256"]):
+        raise PhysicochemistryError("source bundle input dataset SHA256 is malformed")
+    verification = require_keys(index["verification"], {"status", "counts"}, "source_bundle.verification")
+    if verification["status"] != "pass" or not isinstance(verification["counts"], dict):
+        raise PhysicochemistryError("source bundle verification declaration is invalid")
+
+    actual = _actual_files(root)
+    files = index["files"]
     if not isinstance(files, list) or not files:
         raise PhysicochemistryError("source bundle index lists no files")
-    seen: set[str] = set()
+    entries: dict[str, dict[str, Any]] = {}
+    folded: set[str] = set()
     for entry in files:
-        if not isinstance(entry, dict) or not isinstance(entry.get("path"), str) \
-                or not isinstance(entry.get("sha256"), str):
-            raise PhysicochemistryError("malformed source bundle file entry")
+        require_keys(entry, {"path", "sha256", "size_bytes"}, "source_bundle.files[*]")
         relative = entry["path"]
-        if relative in seen:
+        _portable_relative_path(relative, "bundle index")
+        if relative == _INDEX_NAME:
+            raise PhysicochemistryError("source bundle index must not index itself")
+        if relative in entries:
             raise PhysicochemistryError(f"duplicate bundle path: {relative}")
-        seen.add(relative)
+        folded_path = relative.casefold()
+        if folded_path in folded:
+            raise PhysicochemistryError(f"case-folded bundle index collision: {relative}")
+        folded.add(folded_path)
+        if not isinstance(entry["sha256"], str) or not _SHA256_RE.fullmatch(entry["sha256"]):
+            raise PhysicochemistryError(f"malformed bundle SHA256: {relative}")
+        size = entry["size_bytes"]
+        if isinstance(size, bool) or not isinstance(size, int) or size < 0:
+            raise PhysicochemistryError(f"malformed bundle file size: {relative}")
+        entries[relative] = entry
+    if list(entries) != sorted(entries):
+        raise PhysicochemistryError("source bundle file index must be sorted by portable path")
+    if set(entries) != set(actual):
+        missing = sorted(set(actual) - set(entries))
+        unindexed = sorted(set(entries) - set(actual))
+        raise PhysicochemistryError(
+            f"source bundle inventory mismatch: unindexed files={missing}, missing indexed files={unindexed}"
+        )
+    for relative, entry in entries.items():
         resolved = _relative_source(root, relative, "bundle index")
         if sha256_file(resolved) != entry["sha256"]:
             raise PhysicochemistryError(f"bundle file hash mismatch: {relative}")
-        if "size_bytes" in entry and resolved.stat().st_size != entry["size_bytes"]:
+        if resolved.stat().st_size != entry["size_bytes"]:
             raise PhysicochemistryError(f"bundle file size mismatch: {relative}")
-    if _DATASET_NAME not in seen or _ANALYSIS_NAME not in seen:
+    if _DATASET_NAME not in entries or _ANALYSIS_NAME not in entries:
         raise PhysicochemistryError("source bundle must index dataset and analysis")
     dataset_path = root / _DATASET_NAME
     dataset = _source_dataset(dataset_path)
-    if index.get("source_dataset", {}).get("sha256") != sha256_file(dataset_path):
-        raise PhysicochemistryError("source dataset index hash mismatch")
-    if index.get("analysis", {}).get("sha256") != sha256_file(root / _ANALYSIS_NAME):
-        raise PhysicochemistryError("source analysis index hash mismatch")
+    if index["dataset_id"] != dataset["dataset_id"] or index["dataset_scope"] != dataset["dataset_scope"]:
+        raise PhysicochemistryError("source bundle dataset identity differs from source_dataset.json")
+    for key, required_path in (("source_dataset", _DATASET_NAME), ("analysis", _ANALYSIS_NAME)):
+        reference = require_keys(index[key], {"path", "sha256", "size_bytes"}, f"source_bundle.{key}")
+        if reference["path"] != required_path or entries.get(required_path) != reference:
+            raise PhysicochemistryError(f"source bundle {key} reference differs from its mandatory index entry")
+
     violations = _portable_path_violations(dataset)
     if violations:
         pointer, value = violations[0]
         raise PhysicochemistryError(f"absolute path remains at {pointer}: {value}")
     for pointer, reference in _iter_pinned_sources(dataset):
-        resolved = _relative_source(root, reference["path"], pointer)
+        relative = reference["path"]
+        entry = entries.get(relative)
+        if entry is None:
+            raise PhysicochemistryError(f"pinned source is not indexed at {pointer}: {relative}")
+        if entry["sha256"] != reference["sha256"] \
+                or ("size_bytes" in reference and entry["size_bytes"] != reference["size_bytes"]):
+            raise PhysicochemistryError(f"pinned source and index pins differ at {pointer}")
+        if "origin_path" in reference and reference["origin_path"] != relative:
+            raise PhysicochemistryError(f"pinned origin path differs from portable path at {pointer}")
+        resolved = _relative_source(root, relative, pointer)
         if sha256_file(resolved) != reference["sha256"]:
             raise PhysicochemistryError(f"pinned source hash mismatch at {pointer}")
     analysis = build_source_analysis(dataset_path, allow_content_addressed_reuse=True)
-    from .physicochemistry_model import canonical_json_bytes
-    if canonical_json_bytes(analysis) != (root / _ANALYSIS_NAME).read_bytes():
+    analysis_path = root / _ANALYSIS_NAME
+    if canonical_json_bytes(analysis) != analysis_path.read_bytes():
         raise PhysicochemistryError("bundled analysis is stale or inconsistent with validated sources")
+    if verification != {"status": "pass", "counts": analysis["counts"]}:
+        raise PhysicochemistryError("source bundle verification counts differ from validated analysis")
     return {
-        "bundle_dir": str(root), "bundle_id": index.get("bundle_id"),
-        "dataset_id": index.get("dataset_id"), "dataset_scope": index.get("dataset_scope"),
+        "bundle_dir": str(root), "bundle_id": index["bundle_id"],
+        "dataset_id": index["dataset_id"], "dataset_scope": index["dataset_scope"],
         "source_dataset_sha256": sha256_file(dataset_path),
-        "analysis_sha256": sha256_file(root / _ANALYSIS_NAME),
-        "file_count": len(seen), "status": "pass", "counts": analysis["counts"],
+        "analysis_sha256": sha256_file(analysis_path),
+        "file_count": len(entries), "status": "pass", "counts": analysis["counts"],
     }
