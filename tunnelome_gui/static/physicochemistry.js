@@ -39,6 +39,7 @@ export class PhysicochemistryWorkspace {
     this.selectedLayerId = null;
     this.generation = 0;
     this.colorGeneration = 0;
+    this.appliedColorMode = null;
     this.start = 0;
     this.limit = 2000;
     this.metrics = { api: [], interactions: [], cache: [this.cache, this.summaryCache] };
@@ -69,6 +70,7 @@ export class PhysicochemistryWorkspace {
   reset(payload, preserve = false) {
     this.generation += 1;
     this.colorGeneration += 1;
+    this.appliedColorMode = null;
     this.paletteColors = { ...this.state.colors };
     if (!preserve) {
       this.summary = null; this.layers = null; this.scalar = null;
@@ -216,12 +218,15 @@ export class PhysicochemistryWorkspace {
   }
 
   async applyTunnelColors() {
+    const mode = `${this.descriptor.content_key}:${this.colorNamespace}:${this.property}`;
+    if (this.appliedColorMode === mode) return;
     const generation = ++this.colorGeneration;
     if (this.colorNamespace === 'palette') {
       this.state.colors = { ...this.paletteColors };
       $('pc-color-legend').textContent = 'Categorical tunnel palette · geometry identity only';
       $('pc-color-legend').title = 'No physicochemical property is applied to molecular colors.';
       await this.updateAppearance(generation);
+      this.appliedColorMode = mode;
       return;
     }
     const contentKey = this.descriptor.content_key;
@@ -250,6 +255,7 @@ export class PhysicochemistryWorkspace {
         : `${namespaceLabel} · ${this.property} · all values unavailable; grey is not zero (${missing.length})`;
       $('pc-color-legend').title = `${registry.label}. Missing: ${missing.join('; ') || 'none'}. Scale is specific to this property and namespace.`;
       await this.updateAppearance(generation);
+      this.appliedColorMode = mode;
     } catch (error) {
       if (generation === this.colorGeneration) this.notify('Property colouring error', error.message, true);
     }

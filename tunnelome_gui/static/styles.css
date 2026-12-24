@@ -115,6 +115,7 @@ th button{padding:8px 9px}
 
 /* Task 10-PC-C — original-value physicochemistry workspace */
 .pc-workspace{margin:14px;min-height:650px;background:#fff}
+.pc-workspace.unavailable{min-height:0}
 .pc-workspace-header{flex-wrap:wrap;min-height:62px}
 .pc-header-member{margin-left:auto}
 .selection-chip-light{display:inline-block;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-weight:650;color:#28545e;background:#eef6f4;border:1px solid #c9e2dc;border-radius:20px;padding:5px 10px}
