@@ -154,7 +154,9 @@ class DatasetLoaderTests(unittest.TestCase):
             self.loader.load("cyp3a4")
         self.assertEqual(caught.exception.status, 409)
         self.assertEqual(caught.exception.code, "genuine_data_not_configured")
-        self.assertIn("--cyp3a4-root", str(caught.exception))
+        # Task 14A-P-UX: genuine data is configured from the GUI, not by restarting with a CLI flag.
+        self.assertIn("Configure genuine dataset", str(caught.exception))
+        self.assertNotIn("--cyp3a4-root", str(caught.exception))
 
     def test_schema_frame_and_matrix_contracts_fail_closed(self) -> None:
         analysis = self.loader.load("synthetic")["analysis"]
@@ -181,11 +183,12 @@ class DatasetLoaderTests(unittest.TestCase):
             self.loader.load("unknown")
         self.assertEqual(caught.exception.status, 404)
 
-    def test_unconfigured_catalog_guidance_names_windows_and_linux_commands(self) -> None:
+    def test_unconfigured_catalog_guidance_names_gui_workflow(self) -> None:
         reason = self.loader.catalog()["datasets"][1]["reason"]
-        self.assertIn("Start_Tunnelome_Workbench.bat --cyp3a4-root", reason)
-        self.assertIn("start_tunnelome_workbench.sh --cyp3a4-root", reason)
-        self.assertIn("TUNNELOME_EXTERNAL_FIXTURES_DIR", reason)
+        self.assertIn("Configure genuine dataset", reason)
+        self.assertIn("examples/cyp3a4_ensemble/manifest.json", reason)
+        self.assertNotIn("--cyp3a4-root", reason)
+        self.assertNotIn("Start_Tunnelome_Workbench.bat", reason)
 
     def test_tampered_fixture_error_is_sanitized_and_names_file_and_sha256(self) -> None:
         import tempfile
@@ -370,8 +373,11 @@ class HttpApplicationTests(unittest.TestCase):
         self.assertIn("genuine-setup-hint", app_js)
         with urllib.request.urlopen(self.base + "/static/provenance.js", timeout=10) as response:
             provenance_js = response.read().decode("utf-8")
-        self.assertIn("Start_Tunnelome_Workbench.bat --cyp3a4-root", provenance_js)
-        self.assertIn("TUNNELOME_EXTERNAL_FIXTURES_DIR", provenance_js)
+        # Task 14A-P-UX: help text describes the guided GUI workflow instead of CLI flags.
+        self.assertIn("Configure genuine dataset", provenance_js)
+        self.assertIn("Bundled demonstrations", provenance_js)
+        self.assertNotIn("Start_Tunnelome_Workbench.bat --cyp3a4-root", provenance_js)
+        self.assertNotIn("TUNNELOME_EXTERNAL_FIXTURES_DIR", provenance_js)
 
     def test_occupied_port_returns_actionable_diagnostic(self) -> None:
         import contextlib

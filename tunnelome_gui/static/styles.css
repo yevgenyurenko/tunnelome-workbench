@@ -167,3 +167,38 @@ th button{padding:8px 9px}
 .dialog-content pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f7f7;padding:10px;border-radius:5px;font-size:10px;max-height:320px;overflow:auto}
 @media(max-width:1400px){.pc-overview{grid-template-columns:390px minmax(440px,1fr)}.pc-layer-detail{grid-column:1/-1;max-height:260px}.pc-controls select{max-width:210px}}
 @media(max-width:1150px){.pc-overview{grid-template-columns:1fr}.pc-layer-plot{height:410px}.pc-summary-namespaces{grid-template-columns:repeat(2,minmax(0,1fr))}.pc-export-row{align-items:flex-start;flex-direction:column}.pc-export-row .export-links{margin-left:0}}
+
+/* Task 14A-P-UX — readable scientific plots, scrollable analytics column, expand control, dialogs */
+.dataset-controls select{max-width:520px}
+.workspace{grid-template-columns:248px minmax(470px,1fr) 440px}
+.analytics{overflow-y:auto;overflow-x:hidden;padding-right:3px;scrollbar-gutter:stable}
+.plot-panel{height:286px;flex:none}
+.plot-panel .plot{height:222px}
+.heatmap-panel{height:362px;flex:none}
+.heatmap-panel .heatmap{height:298px}
+.panel-tools{display:flex;align-items:center;gap:6px}
+.plot-expand{width:26px;height:26px;font-size:14px;line-height:1;border-radius:5px;padding:0}
+.plot-expand[aria-pressed="true"]{background:#e8f4f2;border-color:#9ec9c1;color:#0d5c57}
+.panel.plot-maximized{position:fixed;z-index:90;top:78px;left:18px;right:18px;bottom:18px;height:auto;display:flex;flex-direction:column;box-shadow:0 22px 60px rgba(16,45,58,.38);border-color:#9eb5bc}
+.panel.plot-maximized .panel-header{flex:none}
+.panel.plot-maximized .plot,.panel.plot-maximized .heatmap{height:auto;flex:1 1 auto;min-height:240px}
+.panel.plot-maximized .axis-note,.panel.plot-maximized .pair-readout,.panel.plot-maximized .caveat{flex:none}
+body.plot-maximized-open{overflow:hidden}
+.browse-row{display:flex;align-items:center;gap:10px;margin:10px 0 2px;flex-wrap:wrap}
+.browse-row .button{min-width:112px}
+.dialog-content .formats-note{margin-top:8px;line-height:1.45}
+.setup-hint .text-button{padding:1px 2px;font-size:11px;font-weight:600}
+@media(max-width:1250px){
+  .workspace{grid-template-columns:224px minmax(420px,1fr) 380px}
+  .plot-panel{height:270px}
+  .plot-panel .plot{height:206px}
+  .heatmap-panel{height:346px}
+  .heatmap-panel .heatmap{height:282px}
+}
+@media(max-height:850px){
+  .plot-panel{height:258px}
+  .plot-panel .plot{height:194px}
+  .heatmap-panel{height:334px}
+  .heatmap-panel .heatmap{height:270px}
+}
+

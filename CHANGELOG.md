@@ -2,6 +2,45 @@
 
 All notable changes to Tunnelome Workbench are documented in this file.
 
+## [v0.1.0-beta.4] - 2026-12-25
+
+Task 14A-P-UX: usable private beta — direct access to every bundled demonstration, a native
+folder chooser for prepared datasets and genuinely readable scientific plots.
+Version: display/Windows `0.1.0-beta.4`, PEP 440 `0.1.0b4`, Debian `0.1.0~beta4-1`.
+
+### Added
+- **Bundled demonstrations in the Dataset selector.** Every demonstration shipped in the
+  installed `demos/` resources is registered at start-up through the existing SHA256-verified
+  prepared-bundle pipeline: the default synthetic benchmark, Demo A (tunnel geometry), Demo B
+  (physicochemistry) and QC Demos C1 (association and geometry), C2 (missing values) and C3
+  (partial property record). Bundles are resolved relative to the installed application; no
+  path entry, download or restart is required. The selector distinguishes synthetic
+  demonstrations, synthetic QC demonstrations, genuine local data and opened bundles.
+- **Browse button for prepared datasets.** The Open prepared dataset dialog now offers a
+  Browse… action that shows the operating system's native folder chooser (Windows
+  `IFileDialog` with `FOS_PICKFOLDERS` via ctypes COM; `zenity`/`kdialog` on Linux) through
+  the loopback `POST /api/select-folder` route. The request carries no path, the chooser is
+  user-mediated, cancelling changes nothing, and the same loopback Host/Origin/JSON guards
+  apply. The absolute-path field remains as an advanced alternative and now accepts quoted
+  Windows paths pasted from Explorer.
+- **Genuine CYP3A4 dataset without command-line flags.** A Configure genuine dataset…
+  action opens a dialog with Browse and configures the authorized local Task 06 package root
+  through `POST /api/genuine/configure`. An incompatible folder is rejected with an actionable
+  message and the current dataset remains active; schema 1.1, shared-frame and SHA256
+  validation still run on load. `--cyp3a4-root` remains supported but is no longer required.
+- **Readable scientific plots.** The analytics column scrolls instead of crushing plots: the
+  heatmap panel is 362 px tall (298 px plot) and the radius profile 286 px (222 px plot) in
+  the standard layout and 334/270 and 258/194 px in the compact layout, up from 90 px and
+  98 px in beta.3. The heatmap fills its panel with 11 px tick labels, a 14 px colour bar,
+  11 px colour-bar ticks and the Å unit title; radius-profile axis labels and ticks are
+  larger with automargins. Each plot panel has an accessible expand/restore control (Escape
+  restores). The beta.3 adaptive colour-bar title placement and `Plotly.purge` before
+  `Plotly.react` remain in place.
+
+### Preserved
+- No scientific algorithm, unit, tolerance, QC, provenance, export, CSP, vendor asset or
+  loopback-only behaviour changed. Concurrency and dataset transaction protections unchanged.
+
 ## [v0.1.0-beta.3] - 2026-12-25
 
 Task 14A-P-FIX: corrected beta.2 plotting failure and a visible version identifier.

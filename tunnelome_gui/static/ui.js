@@ -35,6 +35,7 @@ export function renderSummary(payload) {
   const verified = analysis.members.filter(member => member.independently_verified).length;
   const attested = analysis.tunnel_count - verified;
   const prepared = dataset.kind === 'prepared';
+  const demo = dataset.kind === 'demo' || dataset.kind === 'qc_demo';
   byId('dataset-title').textContent = dataset.kind === 'synthetic'
     ? 'Synthetic benchmark'
     : (dataset.kind === 'cyp3a4' || dataset.kind === 'genuine')
@@ -42,9 +43,13 @@ export function renderSummary(payload) {
       : (dataset.label || 'Prepared dataset');
   const lead = dataset.kind === 'synthetic'
     ? 'Original non-biological data'
-    : prepared
-      ? 'Prepared dataset bundle · SHA256-verified relative paths'
-      : 'Genuine authorized local data';
+    : demo
+      ? (dataset.kind === 'qc_demo'
+        ? 'Bundled synthetic QC demonstration · intentional quality-control content'
+        : 'Bundled synthetic demonstration')
+      : prepared
+        ? 'Prepared dataset bundle · SHA256-verified relative paths'
+        : 'Genuine authorized local data';
   byId('dataset-subtitle').textContent = `${lead} · ${structures} unique aligned structures · ${verified} verified · ${attested} attested`;
   byId('stat-structures').textContent = structures;
   byId('stat-tunnels').textContent = analysis.tunnel_count;

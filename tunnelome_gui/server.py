@@ -19,6 +19,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import __release_version__, __version__
 from .data import DatasetError, DatasetLoader
+from .folder_picker import FolderPickerBusy, FolderPickerUnavailable, pick_folder
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 STATIC_ROOT = Path(__file__).resolve().parent / "static"
@@ -90,6 +91,10 @@ class WorkbenchHTTPServer(ThreadingHTTPServer):
 class WorkbenchRequestHandler(BaseHTTPRequestHandler):
     loader: DatasetLoader
     static_root: Path
+    # Native folder chooser used by POST /api/select-folder. It is always wrapped in
+    # staticmethod so a handler instance never leaks into the picker signature. Tests inject a
+    # stub here; production uses the operating system dialog.
+    folder_picker: Any = staticmethod(pick_folder)
     server_version = "TunnelomeWorkbench/0.1"
 
     @staticmethod
@@ -216,41 +221,33 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
         path = unquote(parsed.path)
         try:
             self._require_loopback_host()
-            if path != "/api/datasets/open":
+            if path not in {"/api/datasets/open", "/api/genuine/configure", "/api/select-folder"}:
                 raise DatasetError(
                     "Invalid POST endpoint.", status=404, code="not_found"
                 )
             self._require_local_json_request()
-            length_header = self.headers.get("Content-Length")
-            try:
-                length = int(length_header) if length_header is not None else 0
-            except ValueError as exc:
+            body = self._read_json_body()
+            if path == "/api/select-folder":
+                self._select_folder(body)
+                return
+            if path == "/api/datasets/open":
+                if not isinstance(body.get("path"), str):
+                    raise DatasetError(
+                        'Provide the prepared dataset folder as {"path": "..."}.',
+                        status=400,
+                        code="invalid_request",
+                    )
+                result = self.loader.open_bundle(body["path"])
+                self._json({"status": "opened", **result, "catalog": self.loader.catalog()})
+                return
+            if not isinstance(body.get("path"), str):
                 raise DatasetError(
-                    "Invalid request body length.", status=400, code="invalid_request"
-                ) from exc
-            if length <= 0 or length > 16384:
-                raise DatasetError(
-                    "Request body must be a small JSON object.",
+                    'Provide the genuine dataset root as {"path": "..."}.',
                     status=400,
                     code="invalid_request",
                 )
-            raw = self.rfile.read(length)
-            try:
-                body = json.loads(raw.decode("utf-8"))
-            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-                raise DatasetError(
-                    "Request body must be a valid JSON object.",
-                    status=400,
-                    code="invalid_request",
-                ) from exc
-            if not isinstance(body, dict) or not isinstance(body.get("path"), str):
-                raise DatasetError(
-                    'Provide the prepared dataset folder as {"path": "..."}.',
-                    status=400,
-                    code="invalid_request",
-                )
-            result = self.loader.open_bundle(body["path"])
-            self._json({"status": "opened", **result, "catalog": self.loader.catalog()})
+            result = self.loader.configure_genuine_root(body["path"])
+            self._json({"status": "configured", **result, "catalog": self.loader.catalog()})
         except DatasetError as exc:
             self._json({"error": str(exc), "code": exc.code}, status=exc.status)
         except (BrokenPipeError, ConnectionResetError):
@@ -263,6 +260,64 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
                 },
                 status=500,
             )
+
+    def _read_json_body(self) -> dict[str, Any]:
+        """Read one small JSON object from the request body (fail closed)."""
+        length_header = self.headers.get("Content-Length")
+        try:
+            length = int(length_header) if length_header is not None else 0
+        except ValueError as exc:
+            raise DatasetError(
+                "Invalid request body length.", status=400, code="invalid_request"
+            ) from exc
+        if length <= 0 or length > 16384:
+            raise DatasetError(
+                "Request body must be a small JSON object.",
+                status=400,
+                code="invalid_request",
+            )
+        raw = self.rfile.read(length)
+        try:
+            body = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise DatasetError(
+                "Request body must be a valid JSON object.",
+                status=400,
+                code="invalid_request",
+            ) from exc
+        if not isinstance(body, dict):
+            raise DatasetError(
+                "Request body must be a valid JSON object.",
+                status=400,
+                code="invalid_request",
+            )
+        return body
+
+    def _select_folder(self, body: dict[str, Any]) -> None:
+        """Open the desktop folder chooser for an explicit user action.
+
+        The request never carries a filesystem path: only an optional purpose selects the
+        dialog title. The operating system dialog is the sole source of the returned path and
+        cancelling returns ``{"status": "cancelled"}`` without touching any dataset.
+        """
+        unknown = set(body) - {"purpose"}
+        purpose = body.get("purpose", "bundle")
+        if unknown or not isinstance(purpose, str) or purpose not in {"bundle", "genuine"}:
+            raise DatasetError(
+                'The folder chooser accepts only an optional {"purpose": "bundle" | "genuine"}.',
+                status=400,
+                code="invalid_request",
+            )
+        try:
+            selected = self.folder_picker(purpose)
+        except FolderPickerBusy as exc:
+            raise DatasetError(str(exc), status=409, code="folder_picker_busy") from exc
+        except FolderPickerUnavailable as exc:
+            raise DatasetError(str(exc), status=503, code="folder_picker_unavailable") from exc
+        if selected is None:
+            self._json({"status": "cancelled"})
+        else:
+            self._json({"status": "selected", "path": str(selected)})
 
     def _require_local_json_request(self) -> None:
         """Reject cross-origin or non-JSON dataset open requests (loopback CSRF guard)."""
@@ -404,6 +459,7 @@ def create_server(
     external_root: str | Path | None = None,
     repo_root: str | Path = REPO_ROOT,
     datasets_dir: str | Path | None = None,
+    folder_picker: Any = None,
 ) -> WorkbenchHTTPServer:
     if host not in {"127.0.0.1", "localhost"}:
         raise ValueError("The GUI is loopback-only; use 127.0.0.1 or localhost.")
@@ -411,6 +467,7 @@ def create_server(
     handler = type("ConfiguredWorkbenchHandler", (WorkbenchRequestHandler,), {
         "loader": loader,
         "static_root": STATIC_ROOT,
+        "folder_picker": staticmethod(folder_picker or pick_folder),
     })
     return WorkbenchHTTPServer((host, port), handler)
 

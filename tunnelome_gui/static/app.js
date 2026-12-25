@@ -139,11 +139,24 @@ function refreshFilteredViews() {
   renderTunnelList(state);
   renderMetrics(state);
 }
+function catalogOptionLabel(item) {
+  // Clearly distinguish synthetic demonstrations, QC demonstrations, real scientific data and opened bundles.
+  const category = item.kind === 'synthetic'
+    ? ' · bundled synthetic benchmark'
+    : item.kind === 'demo'
+      ? ' · synthetic demonstration'
+      : item.kind === 'qc_demo'
+        ? ' · synthetic QC demo'
+        : item.kind === 'genuine'
+          ? (item.available ? ' · genuine local data' : ' — not loaded (not bundled)')
+          : item.kind === 'prepared_bundle' ? ' · opened bundle' : '';
+  return `${item.label}${category}`;
+}
 function populateCatalog(selectedId = 'synthetic') {
   const options = state.catalog.datasets.map(item => {
     const option = document.createElement('option');
     option.value = String(item.id);
-    option.textContent = `${item.label}${item.available ? '' : ' — setup required'}`;
+    option.textContent = catalogOptionLabel(item);
     return option;
   });
   $('dataset-select').replaceChildren(...options);
@@ -153,10 +166,10 @@ function populateCatalog(selectedId = 'synthetic') {
   const hint = $('genuine-setup-hint');
   if (hint) {
     if (genuine && !genuine.available) {
-      hint.textContent = 'Genuine CYP3A4 data is not bundled. Launch with --cyp3a4-root <extracted Task 06 folder> to enable it locally (see ? Help).';
+      $('genuine-setup-text').textContent = 'Genuine CYP3A4 data is not bundled. Select an authorized local dataset folder to enable it:';
       hint.hidden = false;
     } else {
-      hint.textContent = '';
+      $('genuine-setup-text').textContent = '';
       hint.hidden = true;
     }
   }
@@ -399,6 +412,107 @@ async function openPreparedDataset(path) {
   }
 }
 
+// ---- Task 14A-P-UX: user-mediated native folder chooser -------------------------------------
+// The browser cannot read arbitrary local paths. The loopback server opens the operating
+// system's folder chooser for the desktop user; the request carries only a dialog purpose and
+// cancelling returns null. Typing or pasting a path stays available as the advanced option.
+async function browseFolder(purpose, inputId, statusElement) {
+  const button = purpose === 'genuine' ? $('browse-genuine') : $('browse-bundle');
+  if (statusElement) statusElement.textContent = 'Opening the folder chooser on this computer…';
+  if (button) button.disabled = true;
+  try {
+    const response = await fetch('/api/select-folder', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ purpose }),
+    });
+    let body;
+    try { body = await response.json(); } catch { throw new Error(`Local server returned an invalid response (${response.status}).`); }
+    if (!response.ok) throw new Error(body.error || `Folder selection failed (HTTP ${response.status}).`);
+    if (body.status === 'cancelled') {
+      if (statusElement) statusElement.textContent = 'Folder selection cancelled. Nothing changed.';
+      return null;
+    }
+    if (body.status !== 'selected' || typeof body.path !== 'string') throw new Error('The local server did not return a folder selection.');
+    $(inputId).value = body.path;
+    if (statusElement) statusElement.textContent = 'Folder selected. Use the button below to validate and load it.';
+    return body.path;
+  } catch (error) {
+    if (statusElement) statusElement.textContent = error.message;
+    showNotice('Folder chooser unavailable', `${error.message} You can still type or paste the folder path in the field.`, true);
+    return null;
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+// ---- Task 14A-P-UX: genuine CYP3A4 dataset without command-line parameters ------------------
+async function configureGenuineDataset(path) {
+  const status = $('genuine-status');
+  if (!acquireBusy('configuring the genuine CYP3A4 dataset')) return rejectConcurrent('configure the genuine CYP3A4 dataset');
+  if (status) status.textContent = 'Checking the selected genuine dataset folder…';
+  try {
+    const response = await fetch('/api/genuine/configure', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path }),
+    });
+    let body;
+    try { body = await response.json(); } catch { throw new Error(`Local server returned an invalid response (${response.status}).`); }
+    if (!response.ok) throw new Error(body.error || `Configuring the genuine dataset failed (HTTP ${response.status}).`);
+    state.catalog = body.catalog || await fetchJson('/api/datasets');
+    populateCatalog(committedDatasetId() || 'synthetic');
+    if (status) status.textContent = 'Validating and loading the genuine CYP3A4 dataset…';
+    const loaded = await commitDataset('cyp3a4');
+    if (loaded) {
+      if (status) status.textContent = 'Genuine CYP3A4 dataset loaded.';
+      const dialog = $('genuine-dialog');
+      if (dialog?.open) dialog.close();
+    } else if (status) {
+      const outcome = state.lastOutcome || {};
+      status.textContent = outcome.committed
+        ? `Configured, but its ${outcome.stage} did not finish. Use Reload dataset.`
+        : `The genuine dataset could not be loaded. ${outcome.previousId ? `The previously displayed dataset "${outcome.previousId}" is unchanged.` : 'No dataset is currently displayed.'}`;
+    }
+    return loaded;
+  } catch (error) {
+    if (status) status.textContent = error.message;
+    showNotice('Could not configure genuine dataset', `${error.message} The current dataset is unchanged.`, true);
+    return false;
+  } finally {
+    releaseBusy();
+  }
+}
+
+// ---- Task 14A-P-UX: accessible expand/restore control for the scientific plot panels --------
+function setPlotMaximized(panelId, maximize) {
+  const panel = $(panelId);
+  if (!panel) return;
+  const active = panel.classList.contains('plot-maximized');
+  if (maximize === active) return;
+  document.querySelectorAll('.panel.plot-maximized').forEach(other => {
+    if (other !== panel) {
+      other.classList.remove('plot-maximized');
+      other.querySelectorAll('.plot-expand').forEach(button => {
+        button.setAttribute('aria-pressed', 'false');
+        button.title = button.dataset.expandTarget === 'heatmap-panel' ? 'Expand centerline distance heatmap' : 'Expand radius plot';
+        button.textContent = '⤢';
+      });
+    }
+  });
+  panel.classList.toggle('plot-maximized', maximize);
+  document.body.classList.toggle('plot-maximized-open', maximize);
+  panel.querySelectorAll('.plot-expand').forEach(button => {
+    button.setAttribute('aria-pressed', String(maximize));
+    button.title = maximize ? 'Restore plot' : (panelId === 'heatmap-panel' ? 'Expand centerline distance heatmap' : 'Expand radius plot');
+    button.textContent = maximize ? '✕' : '⤢';
+  });
+  if (state.payload) refreshPlots();
+}
+function restoreAllPlots() {
+  document.querySelectorAll('.panel.plot-maximized').forEach(panel => setPlotMaximized(panel.id, false));
+}
+
 function refreshPlots() {
   state.plotQueue = state.plotQueue.then(async () => {
     if (!state.payload) return true;
@@ -528,6 +642,24 @@ function attachEvents() {
   $('bundle-path').addEventListener('keydown', event => {
     if (event.key === 'Enter') { event.preventDefault(); openPreparedDataset($('bundle-path').value); }
   });
+  $('browse-bundle').addEventListener('click', () => browseFolder('bundle', 'bundle-path', $('open-bundle-status')));
+  $('configure-genuine').addEventListener('click', () => {
+    if ($('genuine-status')) $('genuine-status').textContent = '';
+    $('genuine-dialog').showModal();
+    $('genuine-path').focus();
+  });
+  $('close-genuine-dialog').addEventListener('click', () => $('genuine-dialog').close());
+  $('genuine-dialog').addEventListener('click', event => { if (event.target === $('genuine-dialog')) $('genuine-dialog').close(); });
+  $('browse-genuine').addEventListener('click', () => browseFolder('genuine', 'genuine-path', $('genuine-status')));
+  $('configure-genuine-submit').addEventListener('click', () => configureGenuineDataset($('genuine-path').value));
+  $('genuine-path').addEventListener('keydown', event => {
+    if (event.key === 'Enter') { event.preventDefault(); configureGenuineDataset($('genuine-path').value); }
+  });
+  document.querySelectorAll('.plot-expand').forEach(button => button.addEventListener('click', () => {
+    const panel = $(button.dataset.expandTarget);
+    if (panel) setPlotMaximized(panel.id, !panel.classList.contains('plot-maximized'));
+  }));
+  document.addEventListener('keydown', event => { if (event.key === 'Escape') restoreAllPlots(); });
   $('show-filtered').addEventListener('click', () => {
     filteredMembers(state).forEach(member => { state.visibility[member.tunnel_id] = true; });
     applyVisibility();
@@ -611,5 +743,6 @@ async function initialize() {
 }
 
 window.tunnelomeApp = { state, loadDataset, openPreparedDataset, selectTunnel, refreshPlots, filteredMembers,
+  browseFolder, configureGenuineDataset, setPlotMaximized, restoreAllPlots,
   physicochemistry: state.physicochemistry };
 initialize();

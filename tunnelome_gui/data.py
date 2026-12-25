@@ -36,6 +36,19 @@ _ATTESTED_LABEL_VERIFICATION = (
     "attested external classification label from a SHA256-pinned source; "
     "not independently computed or biologically verified by the Workbench"
 )
+# Bundled demonstrations live inside the application's own resource folder (``demos/`` next to
+# the application root). Every ``demos/<demo>/<bundle>/bundle.json`` folder found there is
+# registered through the existing SHA256-verified prepared-bundle pipeline; nothing outside the
+# installed application resources is discovered automatically and no path is hardcoded.
+BUILTIN_DEMOS_DIRNAME = "demos"
+
+
+def _strip_quotes(raw: str) -> str:
+    """Accept a path pasted from Windows Explorer (surrounding double quotes) unchanged otherwise."""
+    value = raw.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in {'"', "'"}:
+        value = value[1:-1].strip()
+    return value
 
 # Deterministic documents produced by the unchanged scientific core exporter.
 EXPORT_DOCUMENTS = (
@@ -157,12 +170,56 @@ class DatasetLoader:
         }
         self._bundles: dict[str, dict[str, Any]] = {}
         self.physicochemistry = PhysicochemistryStore(self._physicochemistry_context)
+        self._discover_builtin_demos()
         self._discover_bundles()
 
     @staticmethod
     def _bundle_dataset_id(bundle_id: str) -> str:
         slug = re.sub(r"[^a-z0-9._-]+", "-", str(bundle_id).lower()).strip("-")
         return f"bundle:{slug or 'dataset'}"
+
+    @staticmethod
+    def _demo_kind(bundle_id: str, label: str) -> str:
+        """Classify a bundled synthetic demonstration: QC demonstration (C1/C2/C3) or geometry/physics demo."""
+        marker = f"{bundle_id} {label}".lower()
+        if "demo c" in marker or "-demo-c" in marker or "-qc" in marker or "quality control" in marker:
+            return "qc_demo"
+        return "demo"
+
+    def _discover_builtin_demos(self) -> None:
+        """Register bundled demonstrations shipped under the installed application's demos folder."""
+        demos_root = self.repo_root / BUILTIN_DEMOS_DIRNAME
+        if not demos_root.is_dir():
+            return
+        for demo_dir in sorted(demos_root.iterdir(), key=lambda path: path.name.lower()):
+            if not demo_dir.is_dir():
+                continue
+            for bundle_dir in sorted(demo_dir.iterdir(), key=lambda path: path.name.lower()):
+                if not bundle_dir.is_dir():
+                    continue
+                bundle_meta = bundle_dir / "bundle.json"
+                if not bundle_meta.is_file():
+                    continue
+                try:
+                    meta = json.loads(bundle_meta.read_text(encoding="utf-8"))
+                except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+                    continue
+                if not isinstance(meta, dict):
+                    continue
+                bundle_id = meta.get("bundle_id")
+                if not isinstance(bundle_id, str) or not bundle_id.strip():
+                    continue
+                dataset_id = self._bundle_dataset_id(bundle_id)
+                if dataset_id in self._bundles:
+                    continue
+                label = str(meta.get("label") or bundle_id)
+                self._bundles[dataset_id] = {
+                    "directory": bundle_dir.resolve(),
+                    "label": label,
+                    "description": str(meta.get("description") or ""),
+                    "origin": "builtin_demo",
+                    "demo_kind": self._demo_kind(bundle_id, label),
+                }
 
     def _discover_bundles(self) -> None:
         """Register prepared dataset bundles already placed in the datasets folder."""
@@ -191,12 +248,35 @@ class DatasetLoader:
 
     def _bundle_catalog_entry(self, dataset_id: str, info: dict[str, Any]) -> dict[str, Any]:
         label = str(info.get("label") or dataset_id)
+        if info.get("origin") == "builtin_demo":
+            qc_demo = info.get("demo_kind") == "qc_demo"
+            return {
+                "id": dataset_id,
+                "label": label,
+                "short_label": label[:32],
+                "available": True,
+                "kind": "qc_demo" if qc_demo else "demo",
+                "data_class": "synthetic",
+                "bundled": True,
+                "description": str(
+                    info.get("description")
+                    or "Bundled synthetic demonstration data without biological meaning."
+                ),
+                "reason": (
+                    "Bundled synthetic demonstration"
+                    + (" with intentional quality-control content. " if qc_demo else ". ")
+                    + "Read directly from the installed application resources; every bundled file "
+                    "SHA256 is re-verified before the dataset is loaded."
+                ),
+            }
         return {
             "id": dataset_id,
             "label": label,
             "short_label": label[:32],
             "available": True,
             "kind": "prepared_bundle",
+            "data_class": "prepared",
+            "bundled": False,
             "description": str(
                 info.get("description")
                 or "Relocatable prepared dataset bundle with relative SHA256-pinned paths."
@@ -255,23 +335,24 @@ class DatasetLoader:
 
     def open_bundle(self, path: str | Path) -> dict[str, Any]:
         """Verify and register a prepared dataset bundle folder for GUI loading."""
-        raw = str(path or "").strip()
+        raw = _strip_quotes(str(path or ""))
         if not raw:
             raise DatasetError(
-                "Enter the absolute folder path of a prepared dataset bundle.",
+                "Choose the prepared dataset bundle folder with Browse, or enter its absolute folder path.",
                 status=400,
                 code="invalid_bundle_path",
             )
         candidate = Path(raw).expanduser()
         if not candidate.is_absolute():
             raise DatasetError(
-                "Enter an absolute folder path for the prepared dataset bundle.",
+                "Enter an absolute folder path for the prepared dataset bundle (Browse selects it automatically).",
                 status=400,
                 code="invalid_bundle_path",
             )
         if not candidate.is_dir():
             raise DatasetError(
-                "The entered prepared dataset folder does not exist or is not a directory.",
+                "The selected prepared dataset folder does not exist or is not a directory. "
+                "Nothing was changed; the current dataset remains active.",
                 status=404,
                 code="bundle_not_found",
             )
@@ -279,7 +360,9 @@ class DatasetLoader:
             meta = self._verified_bundle(candidate)
         except DatasetBundleError as exc:
             raise DatasetError(
-                f"Prepared dataset bundle rejected: {exc}",
+                f"Prepared dataset bundle rejected: {exc} Choose the folder that directly contains "
+                "bundle.json and manifest.json (for example an extracted demonstration bundle). "
+                "Nothing was changed; the current dataset remains active.",
                 status=422,
                 code="invalid_dataset_bundle",
             ) from exc
@@ -385,23 +468,72 @@ class DatasetLoader:
             return self.external_root
         return None
 
+    def configure_genuine_root(self, path: str | Path) -> dict[str, Any]:
+        """Configure the authorized local CYP3A4 dataset root from the GUI (no command line needed).
+
+        Only the directory layout of the existing validated genuine workflow is accepted; an
+        incompatible directory is rejected with an actionable message and nothing is changed.
+        The strict schema/shared-frame/SHA256 validation still runs when the dataset is loaded.
+        """
+        raw = _strip_quotes(str(path or ""))
+        if not raw:
+            raise DatasetError(
+                "Choose the extracted authorized Task 06 package folder.",
+                status=400,
+                code="invalid_genuine_root",
+            )
+        candidate = Path(raw).expanduser()
+        if not candidate.is_absolute():
+            raise DatasetError(
+                "Choose an absolute folder path for the genuine CYP3A4 dataset root "
+                "(Browse selects it automatically).",
+                status=400,
+                code="invalid_genuine_root",
+            )
+        if not candidate.is_dir():
+            raise DatasetError(
+                "The selected genuine dataset folder does not exist or is not a directory. "
+                "Nothing was changed; the current dataset remains active.",
+                status=404,
+                code="genuine_root_not_found",
+            )
+        resolved = candidate.resolve()
+        nested = resolved / "examples" / "cyp3a4_ensemble"
+        if not ((nested / "manifest.json").is_file() or (resolved / "manifest.json").is_file()):
+            raise DatasetError(
+                "The selected folder is not a supported genuine CYP3A4 dataset root: expected the "
+                "extracted authorized Task 06 package folder containing "
+                "examples/cyp3a4_ensemble/manifest.json (or a manifest.json directly). An "
+                "incompatible folder is not treated as a prepared bundle. Nothing was changed; "
+                "the current dataset remains active.",
+                status=422,
+                code="genuine_root_invalid",
+            )
+        self.external_root = resolved
+        for cache in (self._cache, self._imports, self.physicochemistry.cache):
+            cache.invalidate_dataset("cyp3a4")
+        self._analysis_by_dataset.pop("cyp3a4", None)
+        self._structure_data.pop("cyp3a4", None)
+        self._structure_metadata.pop("cyp3a4", None)
+        return {"external_root_configured": True, "genuine_available": self._cyp3a4_dir() is not None}
+
     def catalog(self) -> dict[str, Any]:
         cyp_dir = self._cyp3a4_dir()
         if self.external_root is None:
             reason = (
-                "Not configured. Genuine CYP3A4 fixtures are not bundled with the application. "
-                "Windows: Start_Tunnelome_Workbench.bat --cyp3a4-root C:\\path\\to\\extracted_Task06_package  ·  "
-                "Linux: ./start_tunnelome_workbench.sh --cyp3a4-root /path/to/authorized_fixtures  ·  "
-                f"or set {EXTERNAL_FIXTURES_ENV}."
+                "Not configured. Genuine CYP3A4 data is not bundled with the installer. "
+                "Use “Configure genuine dataset…” to select the extracted authorized Task 06 "
+                "package folder (the folder containing examples/cyp3a4_ensemble/manifest.json); "
+                "the dataset stays on this computer and is validated on load."
             )
         elif cyp_dir is None:
             reason = (
-                "No examples/cyp3a4_ensemble/manifest.json found under the configured "
-                "directory. Select the extracted Task 06 package root (the folder containing "
-                "examples/cyp3a4_ensemble/manifest.json) with --cyp3a4-root or TUNNELOME_EXTERNAL_FIXTURES_ENV."
+                "The configured genuine dataset root does not contain "
+                "examples/cyp3a4_ensemble/manifest.json (or manifest.json). Use “Configure "
+                "genuine dataset…” to select the extracted Task 06 package root."
             )
         else:
-            reason = "Authorized local manifest found; strict validation runs on load."
+            reason = "Authorized local manifest found; strict SHA256 validation runs on load."
         datasets = [
             {
                 "id": "synthetic",
@@ -409,25 +541,35 @@ class DatasetLoader:
                 "short_label": "Synthetic",
                 "available": self.synthetic_dir.joinpath("manifest.json").is_file(),
                 "kind": "synthetic",
+                "data_class": "synthetic",
+                "bundled": True,
                 "description": "Original non-biological, self-contained two-structure example.",
-                "reason": "Bundled and SHA256-pinned; no external data required.",
+                "reason": "Bundled synthetic benchmark; SHA256-pinned, no external data required.",
             },
+        ]
+        for bundle_dataset_id in sorted(self._bundles):
+            info = self._bundles[bundle_dataset_id]
+            if info.get("origin") == "builtin_demo":
+                datasets.append(self._bundle_catalog_entry(bundle_dataset_id, info))
+        datasets.append(
             {
                 "id": "cyp3a4",
                 "label": "CYP3A4 comparative ensemble · 5 structures",
                 "short_label": "CYP3A4",
                 "available": cyp_dir is not None,
                 "kind": "genuine",
-                "description": "Authorized local genuine data; never bundled with the application.",
+                "data_class": "genuine",
+                "bundled": False,
+                "description": (
+                    "Authorized local genuine scientific data; never bundled with the application."
+                ),
                 "reason": reason,
-            },
-        ]
+            }
+        )
         for bundle_dataset_id in sorted(self._bundles):
-            datasets.append(
-                self._bundle_catalog_entry(
-                    bundle_dataset_id, self._bundles[bundle_dataset_id]
-                )
-            )
+            info = self._bundles[bundle_dataset_id]
+            if info.get("origin") != "builtin_demo":
+                datasets.append(self._bundle_catalog_entry(bundle_dataset_id, info))
         return {"schema_version": SCHEMA_VERSION, "datasets": datasets}
 
     def _dataset_location(self, dataset_id: str) -> tuple[Path, dict[str, Any] | None]:
@@ -436,8 +578,11 @@ class DatasetLoader:
         if dataset_id == "cyp3a4":
             directory = self._cyp3a4_dir()
             if directory is None:
+                cyp_entry = next(
+                    item for item in self.catalog()["datasets"] if item["id"] == "cyp3a4"
+                )
                 raise DatasetError(
-                    self.catalog()["datasets"][1]["reason"], status=409,
+                    cyp_entry["reason"], status=409,
                     code="genuine_data_not_configured",
                 )
             return directory, None
@@ -452,7 +597,8 @@ class DatasetLoader:
                 ) from exc
             return Path(str(metadata["manifest_path"])).parent, metadata
         raise DatasetError(
-            "Unknown dataset. Choose Synthetic, CYP3A4 or open a prepared dataset bundle.",
+            "Unknown dataset. Choose a bundled demonstration, open a prepared dataset bundle, "
+            "or configure the genuine CYP3A4 dataset.",
             status=404, code="dataset_not_found",
         )
 
@@ -584,6 +730,8 @@ class DatasetLoader:
             dataset_kind = "synthetic"
         elif dataset_id == "cyp3a4":
             dataset_kind = "genuine"
+        elif (self._bundles.get(dataset_id) or {}).get("origin") == "builtin_demo":
+            dataset_kind = (self._bundles[dataset_id].get("demo_kind") or "demo")
         else:
             dataset_kind = "prepared"
         dataset_block: dict[str, Any] = {

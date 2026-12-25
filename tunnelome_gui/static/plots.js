@@ -5,7 +5,7 @@ const CONFIG = {
   modeBarButtonsToRemove: ['lasso2d', 'select2d'],
   toImageButtonOptions: { format: 'png', scale: 2 },
 };
-const FONT = { family: 'Inter, Segoe UI, Arial, sans-serif', size: 10, color: '#536872' };
+const FONT = { family: 'Inter, Segoe UI, Arial, sans-serif', size: 11, color: '#44585f' };
 
 export async function renderRadiusPlot(element, members, colors, visibility, selectedId, onSelect) {
   if (!window.Plotly) throw new Error('Plotly.js did not load. Check the vendored distribution and reload.');
@@ -41,9 +41,15 @@ export async function renderRadiusPlot(element, members, colors, visibility, sel
   }
   const layout = {
     font: FONT, paper_bgcolor: '#fff', plot_bgcolor: '#fff', showlegend: false, shapes,
-    margin: { l: 50, r: 12, t: 14, b: 42 }, hovermode: 'closest',
-    xaxis: { title: { text: 'Geometric arc length (Å)', font: { size: 10 } }, gridcolor: '#edf1f2', zeroline: false, fixedrange: false },
-    yaxis: { title: { text: 'Radius (source units)', font: { size: 10 } }, gridcolor: '#e6edef', zeroline: false, rangemode: 'tozero' },
+    margin: { l: 62, r: 18, t: 16, b: 50 }, hovermode: 'closest',
+    xaxis: {
+      title: { text: 'Geometric arc length (Å)', font: { size: 11 } }, gridcolor: '#edf1f2', zeroline: false,
+      fixedrange: false, tickfont: { size: 10 }, automargin: true,
+    },
+    yaxis: {
+      title: { text: 'Radius (source units)', font: { size: 11 } }, gridcolor: '#e6edef', zeroline: false,
+      rangemode: 'tozero', tickfont: { size: 10 }, automargin: true,
+    },
   };
   await window.Plotly.react(element, traces, layout, CONFIG);
   element.removeAllListeners('plotly_click');
@@ -62,23 +68,28 @@ export async function renderHeatmap(element, analysis, colors, selectedId, onPai
   const customdata = ids.map(row => ids.map(column => [
     row, column, shortName(members.get(row)), shortName(members.get(column)),
   ]));
-  const compact = (element.clientHeight || 205) < 160;
-  const margin = compact ? { l: 54, r: 10, t: 6, b: 44 } : { l: 62, r: 13, t: 9, b: 63 };
-  const availableWidth = Math.max((element.clientWidth || 375) - margin.l - margin.r, 40);
+  // Task 14A-P-UX: the heatmap now fills the panel at a readable size (see styles.css). The
+  // compact branch is retained for very short elements; it only tightens margins, never fonts.
+  const compact = (element.clientHeight || 205) < 200;
+  const margin = compact ? { l: 62, r: 80, t: 26, b: 58 } : { l: 70, r: 88, t: 30, b: 66 };
   const availableHeight = Math.max((element.clientHeight || 205) - margin.t - margin.b, 40);
-  // Task 14A-P-FIX: a vertical colorbar whose unit title sits above it needs a plot area of about
-  // 51 px or more. The compact layout (short browser window) gives the heatmap a 90 px container,
-  // i.e. a 40 px plot area; Plotly 2.35.3 then derives an inverted colorbar axis domain and aborts
-  // the whole figure with "Something went wrong with axis scaling". Placing the same unit title to
-  // the right of the colour bar renders correctly in that container; taller layouts are unchanged.
+  // Task 14A-P-FIX protection kept: a vertical colorbar whose unit title sits above it needs a
+  // plot area of about 51 px or more. Below that, Plotly 2.35.3 derives an inverted colorbar axis
+  // domain and aborts the figure with "Something went wrong with axis scaling", so the same Å
+  // title is placed to the right of the colour bar instead.
   const colorbarTitleSide = availableHeight >= 60 ? 'top' : 'right';
+  const tickSize = ids.length > 30 ? 8 : 11;
   const trace = {
     type: 'heatmap', x: labels, y: labels, z: pairwise.symmetric_distance_matrix,
     customdata, zmin: 0,
-    colorbar: { title: { text: 'Å', side: colorbarTitleSide }, thickness: 9, len: 0.75, tickfont: { size: 9 } },
+    colorbar: {
+      title: { text: 'Å', side: colorbarTitleSide, font: { size: 15 } },
+      thickness: 14, len: 0.82, tickfont: { size: 11 }, ticks: 'outside', ticklen: 3,
+      tickcolor: '#4c626b', outlinewidth: 0,
+    },
     colorscale: [[0, '#163f4b'], [0.45, '#3b9f96'], [0.75, '#a8d5bc'], [1, '#f2d18a']],
-    texttemplate: ids.length > 30 ? '' : (ids.length > 3 ? '%{z:.1f}' : '%{z:.2f}'),
-    textfont: { size: ids.length > 3 ? 8 : 9, color: '#fff' },
+    texttemplate: ids.length > 30 ? '' : (ids.length > 9 ? '%{z:.1f}' : '%{z:.2f}'),
+    textfont: { size: ids.length > 9 ? 9 : 11, color: '#fff' },
     hovertemplate: '<b>%{customdata[2]} ↔ %{customdata[3]}</b><br>Tunnel IDs: %{customdata[0]} ↔ %{customdata[1]}<br>Symmetric Hausdorff distance<br>%{z:.9f} Å<extra></extra>',
   };
   const common = { fillcolor: 'rgba(255,255,255,0.04)', line: { color: colors[selectedId] || '#20b8aa', width: 3 }, layer: 'above' };
@@ -86,14 +97,10 @@ export async function renderHeatmap(element, analysis, colors, selectedId, onPai
     { ...common, type: 'rect', x0: selectedIndex - 0.5, x1: selectedIndex + 0.5, y0: -0.5, y1: ids.length - 0.5 },
     { ...common, type: 'rect', x0: -0.5, x1: ids.length - 0.5, y0: selectedIndex - 0.5, y1: selectedIndex + 0.5 },
   ];
-  const side = Math.max(Math.min(availableWidth, availableHeight), 20);
-  const xFraction = Math.min(1, side / availableWidth);
-  const yFraction = Math.min(1, side / availableHeight);
-  const centered = fraction => [(1 - fraction) / 2, 1 - (1 - fraction) / 2];
   const layout = {
     font: FONT, paper_bgcolor: '#fff', margin, shapes,
-    xaxis: { side: 'bottom', tickangle: -35, tickfont: { size: ids.length > 30 ? 7 : 9 }, fixedrange: true, domain: centered(xFraction) },
-    yaxis: { autorange: 'reversed', tickfont: { size: ids.length > 30 ? 7 : 9 }, fixedrange: true, domain: centered(yFraction) },
+    xaxis: { side: 'bottom', tickangle: -30, tickfont: { size: tickSize }, fixedrange: true, automargin: true },
+    yaxis: { autorange: 'reversed', tickfont: { size: tickSize }, fixedrange: true, automargin: true },
   };
   // Task 14A-P-FIX: a figure left in this element by a previous render keeps internal colorbar
   // and axis state that leaks into the next layout when the panel changes height (compact 90 px
