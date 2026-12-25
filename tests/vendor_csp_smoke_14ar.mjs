@@ -9,14 +9,22 @@ const results = [];
 
 function sandbox() {
   const style = () => ({ setProperty() {}, removeProperty() {}, getPropertyValue: () => '' });
+  const element = () => ({
+    style: style(), childNodes: [], sheet: { insertRule() {}, addRule() {}, deleteRule() {}, cssRules: [] },
+    setAttribute() {}, getAttribute: () => null, removeAttribute() {},
+    appendChild: child => child, removeChild: child => child, insertBefore: child => child,
+    addEventListener() {}, removeEventListener() {},
+    classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+    getContext: () => null, querySelector: () => null, querySelectorAll: () => [],
+  });
   const document = {
-    baseURI: 'http://127.0.0.1/', documentElement: { style: style(), childNodes: [] },
-    head: { appendChild() {} }, body: { appendChild() {} },
-    createElement: () => ({ style: style(), sheet: { insertRule() {}, addRule() {} }, setAttribute() {}, appendChild() {}, removeChild() {}, getContext: () => null }),
-    createElementNS: () => ({ style: style(), sheet: { insertRule() {}, addRule() {} }, setAttribute() {}, appendChild() {}, removeChild() {} }),
+    baseURI: 'http://127.0.0.1/', documentElement: element(),
+    head: element(), body: element(),
+    createElement: element, createElementNS: element,
     createTextNode: text => ({ nodeType: 3, textContent: text }),
     getElementsByTagName: () => [], getElementById: () => null,
-    querySelector: () => null, querySelectorAll: () => [],
+    querySelector: selector => selector === 'head' ? document.head : (selector === 'body' ? document.body : null),
+    querySelectorAll: () => [],
     addEventListener() {}, removeEventListener() {},
   };
   const value = {
@@ -29,7 +37,7 @@ function sandbox() {
     performance: { now: () => Date.now() }, navigator: { userAgent: 'node', language: 'en-US' },
     location: { href: 'http://127.0.0.1/' }, document, devicePixelRatio: 1,
     requestAnimationFrame: callback => setTimeout(callback, 0), cancelAnimationFrame: clearTimeout,
-    getComputedStyle: () => ({ getPropertyValue: () => '' }),
+    getComputedStyle: () => ({ getPropertyValue: () => '', fontStretch: '' }),
     addEventListener() {}, removeEventListener() {},
   };
   value.self = value; value.window = value; value.globalThis = value;
@@ -43,12 +51,14 @@ for (const [name, relative, exportName] of [
   const context = sandbox();
   const source = fs.readFileSync(new URL(relative, root), 'utf8');
   assert.equal(source.includes('new Function'), false, `${name} still contains new Function`);
+  assert.equal(/(^|[^\w$.])Function\s*\(/.test(source), false, `${name} still contains Function(...) eval-form code generation`);
   assert.throws(() => new vm.Script('new Function("return 1")').runInContext(context), /EvalError/);
   new vm.Script(source, { filename: relative }).runInContext(context, { timeout: 30000 });
   assert.ok(context[exportName], `${name} did not expose ${exportName}`);
   if (name === 'Mol*') assert.equal(typeof context.molstar.Viewer.create, 'function');
   results.push({
     name, status: 'PASS', code_generation_strings: false, pinned_wasm_allowed: true,
+    static_new_function_absent: true, static_eval_form_function_absent: true,
     sha256: crypto.createHash('sha256').update(source).digest('hex'),
     export_present: true,
   });
