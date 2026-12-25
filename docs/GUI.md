@@ -32,6 +32,8 @@ python3 -m tunnelome_gui \
 
 Alternatively set `TUNNELOME_EXTERNAL_FIXTURES_DIR` to the same root. While genuine data is not configured, the selector shows `— setup required`, the sidebar displays a hint naming `--cyp3a4-root`, and the **?** Help dialog lists the exact Windows (`Start_Tunnelome_Workbench.bat --cyp3a4-root C:\path\to\extracted_Task06_package`) and Linux commands. Select **CYP3A4 comparative ensemble** and choose **Load dataset**. The application invokes the unchanged validated ensemble/comparative core, verifies comparative schema 1.1, member identity, shared alignment reference, final aligned-structure path/size/SHA256, and finite matrix values before creating the scene. A rejected load shows an actionable, path-sanitized error (including the affected relative file and expected/actual SHA-256 where applicable) and never substitutes partial or different data.
 
+Dataset operations (load, reload, apply tolerance, open prepared dataset) run one at a time. While one is running, another request is rejected with a visible message and cannot change the selector, tolerances or displayed dataset; a failed load restores the selector to the dataset that is actually displayed. Choosing a different entry in the selector does not load it: the button then reads **Load selected dataset**. Export links are blocked while an operation is running and whenever they would refer to a different dataset or tolerance than the one on screen.
+
 ## Workbench controls
 
 | Control | Behavior |

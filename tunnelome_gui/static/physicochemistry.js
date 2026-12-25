@@ -385,7 +385,7 @@ export class PhysicochemistryWorkspace {
   populateExports() {
     const datasetId = this.state.payload.dataset.id;
     $('pc-export-links').innerHTML = this.descriptor.export_documents.map(name =>
-      `<a class="export-link" href="/api/datasets/${encodeURIComponent(datasetId)}/physicochemistry/exports/${encodeURIComponent(name)}" download="${escapeHtml(name)}">${escapeHtml(name.replace('physicochemistry_', 'PC '))}</a>`
+      `<a class="export-link" href="/api/datasets/${encodeURIComponent(datasetId)}/physicochemistry/exports/${encodeURIComponent(name)}" data-dataset-id="${escapeHtml(datasetId)}" download="${escapeHtml(name)}">${escapeHtml(name.replace('physicochemistry_', 'PC '))}</a>`
     ).join('');
   }
 

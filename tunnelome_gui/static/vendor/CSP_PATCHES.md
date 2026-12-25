@@ -12,7 +12,7 @@ no inline script bodies and the application modules contain no `eval`/`new Funct
 
 | Component | Upstream version | Upstream source | Original SHA256 | Patched SHA256 |
 |---|---|---|---|---|
-| Mol* (`molstar`) | 4.18.0 | `molstar@4.18.0/build/viewer/molstar.js` | `0dba8aea4c75a6816bdf900ba52e379e103715e9efe4e533cd9e8d304110a27d` | `c08743a6194ef38f3bc562c340a30918ab7ebdf166430d3838004bc646fb6e86` |
+| Mol* (`molstar`) | 4.18.0 | `molstar@4.18.0/build/viewer/molstar.js` | `0dba8aea4c75a6816bdf900ba52e379e103715e9efe4e533cd9e8d304110a27d` | `481b47968d5cfdb774127db4a1be5de61a3a4e06777adf9a2cdc5ae4e99c6916` |
 | Plotly.js (`plotly.js-dist-min`) | 2.35.3 | `plotly.js-dist-min@2.35.3/plotly.min.js` | `fc84e3cfa55d23d3654c562ea5deb3c274eb6972a6adf66941d1a821e34825e4` | `0d9d1209e4ef68b603f7b036e42dbe15fe4b19f9512db7c875292fb931b2ed9b` |
 
 Licences are unchanged (`molstar/LICENSE`, `plotly/LICENSE`). No scientific or
@@ -45,6 +45,17 @@ with semantically equivalent static syntax or closures.
    destructor handling (both `destructors` array and per-argument `.O` paths), and
    the wrapper `name`/`length`. `_embind_register_class_function` is the only
    code-generation site reached during Mol* WASM initialization.
+
+7. **Emscripten WASM loader (`data:` URI fetch, Task 14A-F)**: the module's
+   `instantiateArrayBuffer` helper `n(e)` fetched the WASM URL unless it was a
+   `file://` URL. Mol* embeds its WebAssembly as a `data:application/octet-stream;base64,…`
+   URI, so under `connect-src 'self'` that `fetch` was blocked, logged two console
+   errors at every startup (Chrome: `Connecting to 'data:…' violates … connect-src` and
+   `Fetch API cannot load data:…`) and only then fell back to the in-memory decoder.
+   The condition now also skips the network path when the URL is a `data:` URI
+   (`||ue(he,Be)`, the same predicate the streaming-instantiation branch already used),
+   so the embedded bytes are decoded directly. The CSP is unchanged (`connect-src 'self'`
+   is not widened); no behaviour changes other than the removed failing request.
 
 ## Plotly patches
 

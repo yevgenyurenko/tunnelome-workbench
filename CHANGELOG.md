@@ -2,6 +2,18 @@
 
 All notable changes to Tunnelome Workbench are documented in this file.
 
+## [Unreleased — Task 14A-F final beta.2 stabilization] - 2026-12-25
+
+Continues the 14A-R (DS) candidate `980a2e67d06683a7cb5fb3eab8595273373c2c8f`. Source candidate only; not a built or accepted release.
+
+### Fixed
+- **15A-APP-01 (scientific correctness).** `loadDataset` used to return silently when another load was running, while `openPreparedDataset` had already moved the selector to the new dataset, so selector and every view disagreed with no warning. Dataset operations are now serialized behind one busy lock; a request that arrives while another is running is rejected with a visible message and never changes the selector, tolerances or displayed dataset. A load fetches and validates first (server identity must equal the requested id, at least one tunnel), then commits payload, selector, tables, plots inputs, exports and provenance synchronously. A failed load restores the selector to the committed dataset and leaves all state untouched; a failure after commit is reported with the exact unfinished view. Selecting a tunnel is invalidated by a newer commit, late structure responses are validated against the dataset that requested them, and export links carry (and are checked against) the dataset and tolerance they were built for and are blocked while an operation is running. The load button reads "Load selected dataset" when the selector names a not-yet-loaded dataset.
+- **Mol\* WASM startup console errors (14DR-APP-01 residual).** Mol* embeds its WebAssembly as a `data:` URI and tried to `fetch` it, which `connect-src 'self'` correctly blocks (two console errors per startup, then a silent fallback). The loader now decodes the embedded bytes directly. The CSP is unchanged. See `tunnelome_gui/static/vendor/CSP_PATCHES.md` patch 7.
+
+### Added
+- `tests/frontend_dataset_concurrency_14af.mjs` (+ `run_dataset_concurrency_14af.py`): 11 deterministic gated-network regression tests on real 14C payloads.
+- `tests/browser_concurrency_14af.py`: real offline Chrome/Chromium verification (Mol* WebGL, Plotly SVG, C1/C2/C3, concurrency scenarios, hostile labels, console/page errors, no external requests).
+
 ## [Unreleased — Task 14A-R residual integrated beta remediation] - 2026-12-24
 
 Proposed source version: Windows/display `0.1.0-beta.2`, PEP 440 `0.1.0b2`, Debian `0.1.0~beta2-1`. This is not a built or accepted release.

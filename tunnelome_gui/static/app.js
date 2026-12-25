@@ -21,7 +21,7 @@ const state = {
   tolerance: { absolute: 2.0, relative: 0.0 },
   annotations: {}, bundle: null,
   structureById: new Map(), structureAssociations: {}, structureCache: new Map(),
-  loading: false, plotQueue: Promise.resolve(), viewer: null,
+  loading: false, busyLabel: '', commitEpoch: 0, plotQueue: Promise.resolve(), viewer: null,
   physicochemistry: null, refreshLegacyPlots: null,
 };
 state.viewer = new MolecularViewport($('molstar-viewport'), (id, source, details) => selectTunnel(id, source, true, details));
@@ -55,22 +55,25 @@ function datasetUrl(id, tolerance = null) {
 function fetchStructure(structureId) {
   const datasetId = state.payload.dataset.id;
   const key = `${datasetId}:${structureId}`;
-  if (!state.structureCache.has(key)) {
+  // Capture the committed dataset's metadata and cache at request time: a late response must be
+  // validated against (and cached for) the dataset that issued it, never against a newer commit.
+  const cache = state.structureCache;
+  const metadata = state.structureById.get(structureId);
+  if (!cache.has(key)) {
     const promise = fetchJson(`/api/datasets/${encodeURIComponent(datasetId)}/structures/${encodeURIComponent(structureId)}`)
       .then(structure => {
-        const metadata = state.structureById.get(structureId);
         if (!metadata || structure.sha256 !== metadata.sha256) {
           throw new Error(`Aligned structure hash mismatch for ${structureId}. Reload the dataset.`);
         }
         return structure;
       })
       .catch(error => {
-        state.structureCache.delete(key);
+        cache.delete(key);
         throw error;
       });
-    state.structureCache.set(key, promise);
+    cache.set(key, promise);
   }
-  return state.structureCache.get(key);
+  return cache.get(key);
 }
 
 function populateStructureFilter() {
@@ -125,7 +128,7 @@ function populateExportLinks() {
   container.innerHTML = documents.map(name => {
     const href = `/api/datasets/${encodeURIComponent(datasetId)}/exports/${encodeURIComponent(name)}?${params.toString()}`;
     const label = EXPORT_LABELS[name] || name;
-    return `<a class="export-link" href="${escapeHtml(href)}" download="${escapeHtml(name)}" title="${escapeHtml(name)} (byte-identical core export)">${escapeHtml(label)}</a>`;
+    return `<a class="export-link" href="${escapeHtml(href)}" data-dataset-id="${escapeHtml(datasetId)}" data-absolute="${escapeHtml(String(state.tolerance.absolute))}" data-relative="${escapeHtml(String(state.tolerance.relative))}" download="${escapeHtml(name)}" title="${escapeHtml(name)} (byte-identical core export)">${escapeHtml(label)}</a>`;
   }).join('');
   $('open-qc').disabled = false;
 }
@@ -162,39 +165,98 @@ function setLoading(loading) {
   $('workspace').setAttribute('aria-busy', String(loading));
   $('load-dataset').disabled = loading;
   $('dataset-select').disabled = loading;
-  $('load-dataset').textContent = loading ? 'Loading…' : 'Reload dataset';
   $('viewer-loading').hidden = !loading;
+  refreshLoadButton();
+}
+function committedDatasetId() { return state.payload ? state.payload.dataset.id : null; }
+function refreshLoadButton() {
+  if (state.loading) { $('load-dataset').textContent = 'Loading…'; return; }
+  const committed = committedDatasetId();
+  const pending = committed !== null && $('dataset-select').value !== committed;
+  $('load-dataset').textContent = pending ? 'Load selected dataset' : 'Reload dataset';
+}
+// The selector must never name a dataset other than the committed one unless the person has picked
+// a new entry and not yet pressed "Load": every programmatic path restores it to the committed id.
+function syncSelectorToCommitted() {
+  const committed = committedDatasetId();
+  const select = $('dataset-select');
+  if (committed !== null && [...select.options].some(option => option.value === committed)) select.value = committed;
+  refreshLoadButton();
+}
+// Concurrency policy: operations are serialized and a request that arrives while another is running
+// is rejected visibly. It never changes the displayed dataset identity, selector or tolerances.
+function acquireBusy(label) {
+  if (state.loading) return false;
+  state.busyLabel = label;
+  setLoading(true);
+  hideNotice();
+  return true;
+}
+function releaseBusy() {
+  state.busyLabel = '';
+  setLoading(false);
+  syncSelectorToCommitted();
+}
+function rejectConcurrent(request) {
+  showNotice('Another operation is in progress',
+    `Cannot ${request} while "${state.busyLabel}" is running. Wait for it to finish and retry. The displayed dataset was not changed.`, true);
+  syncSelectorToCommitted();
+  if (state.payload) syncToleranceInputs();
+  return false;
 }
 
 async function loadDataset(id, options = {}) {
-  if (state.loading) return;
-  setLoading(true);
-  hideNotice();
+  const label = options.tolerance ? `applying comparison tolerance to ${id}` : `loading dataset ${id}`;
+  if (!acquireBusy(label)) return rejectConcurrent(options.tolerance ? 'apply the tolerance' : `load dataset "${id}"`);
+  try {
+    return await commitDataset(id, options);
+  } finally {
+    releaseBusy();
+  }
+}
+
+// Fetches first (no shared state touched), derives every value, then commits synchronously so the
+// payload, selector, tables, exports and provenance change together. Callers hold the busy lock.
+async function commitDataset(id, options = {}) {
+  let committed = false;
+  let stage = 'request';
   try {
     const requestedTolerance = options.tolerance || null;
     const payload = await fetchJson(datasetUrl(id, requestedTolerance));
-    const previousSelected = options.keepSelection ? state.selectedId : null;
+    stage = 'validation';
+    if (payload?.dataset?.id !== id) throw new Error(`The server answered with dataset "${payload?.dataset?.id}" for request "${id}".`);
+    if (!payload.analysis?.members?.length) throw new Error('The dataset contains no tunnels.');
+    const members = payload.analysis.members;
+    const previousSelected = options.keepSelection && committedDatasetId() === id ? state.selectedId : null;
+    const filters = options.preserveFilters
+      ? state.filters : { search: '', association: 'all', qc: 'all', structure: 'all', labels: 'all' };
+    const colors = Object.fromEntries(members.map((member, index) => [member.tunnel_id, TUNNEL_COLORS[index % TUNNEL_COLORS.length]]));
+    const visibility = Object.fromEntries(members.map(member => [member.tunnel_id, true]));
+    const selectedId = previousSelected && members.some(member => member.tunnel_id === previousSelected)
+      ? previousSelected : members[0].tunnel_id;
+    const tolerance = {
+      absolute: payload.analysis.analysis_configuration.absolute_tolerance_angstrom,
+      relative: payload.analysis.analysis_configuration.relative_tolerance,
+    };
+    // ---- commit point: everything below runs synchronously up to the first await ----
+    stage = 'commit';
+    committed = true;
+    state.commitEpoch += 1;
     state.payload = payload;
     state.annotations = payload.member_annotations || {};
     state.bundle = payload.bundle || null;
     state.structureById = new Map((payload.structures || []).map(structure => [structure.structure_id, structure]));
     state.structureAssociations = payload.structure_associations || {};
     state.structureCache = new Map();
-    if (!options.preserveFilters) {
-      state.filters = { search: '', association: 'all', qc: 'all', structure: 'all', labels: 'all' };
-    }
-    state.colors = Object.fromEntries(payload.analysis.members.map((member, index) => [member.tunnel_id, TUNNEL_COLORS[index % TUNNEL_COLORS.length]]));
-    state.visibility = Object.fromEntries(payload.analysis.members.map(member => [member.tunnel_id, true]));
+    state.filters = filters;
+    state.colors = colors;
+    state.visibility = visibility;
     state.physicochemistry.reset(payload, options.keepSelection);
-    state.selectedId = previousSelected && payload.analysis.members.some(member => member.tunnel_id === previousSelected)
-      ? previousSelected
-      : payload.analysis.members[0].tunnel_id;
+    state.selectedId = selectedId;
     state.selectionSource = options.keepSelection ? state.selectionSource : 'dataset';
     state.sort = { key: 'pdb_id', direction: 1 };
-    state.tolerance = {
-      absolute: payload.analysis.analysis_configuration.absolute_tolerance_angstrom,
-      relative: payload.analysis.analysis_configuration.relative_tolerance,
-    };
+    state.tolerance = tolerance;
+    $('dataset-select').value = payload.dataset.id;
     $('search-input').value = state.filters.search || '';
     $('filter-association').value = state.filters.association || 'all';
     $('filter-qc').value = state.filters.qc || 'all';
@@ -206,6 +268,7 @@ async function loadDataset(id, options = {}) {
     renderTunnelList(state);
     renderMetrics(state);
     renderSelected(state);
+    stage = '3D scene';
     await state.viewer.load(payload, state.colors, {
       getStructure: fetchStructure,
       selectedId: state.selectedId,
@@ -214,19 +277,34 @@ async function loadDataset(id, options = {}) {
     });
     applyVisibility(false);
     await state.viewer.select(state.selectedId);
+    stage = 'plots';
     await refreshPlots();
+    stage = 'physicochemistry panel';
     await state.physicochemistry.selectTunnel(state.selectedId);
     $('pair-readout').textContent = 'Select a cell to inspect a pair.';
+    return true;
   } catch (error) {
-    showNotice('Could not load dataset', `${error.message} No partial dataset was substituted.`, true);
-    if (!state.payload) $('dataset-title').textContent = 'Dataset unavailable';
-  } finally {
-    setLoading(false);
+    if (!committed) {
+      // Nothing was changed: the previously committed dataset (if any) remains fully active.
+      const active = state.payload ? ` The previously displayed dataset "${state.payload.dataset.id}" is unchanged.` : '';
+      showNotice('Could not load dataset', `${error.message} No partial dataset was substituted.${active}`, true);
+      if (!state.payload) $('dataset-title').textContent = 'Dataset unavailable';
+    } else {
+      // The new dataset is committed (selector, tables, exports and provenance agree); only a later
+      // stage failed, so say exactly which view is incomplete instead of implying a clean load.
+      showNotice('Dataset loaded with errors',
+        `"${state.payload.dataset.id}" is the active dataset but its ${stage} did not finish: ${error.message} Use Reload dataset before relying on that view.`, true);
+    }
+    return false;
   }
 }
 
 async function openPreparedDataset(path) {
   const status = $('open-bundle-status');
+  if (!acquireBusy('opening a prepared dataset')) {
+    if (status) status.textContent = 'Another dataset operation is in progress. Wait for it to finish, then retry.';
+    return rejectConcurrent('open a prepared dataset');
+  }
   if (status) status.textContent = 'Verifying bundle…';
   try {
     const response = await fetch('/api/datasets/open', {
@@ -238,16 +316,24 @@ async function openPreparedDataset(path) {
     try { body = await response.json(); } catch { throw new Error(`Local server returned an invalid response (${response.status}).`); }
     if (!response.ok) throw new Error(body.error || `Opening the prepared dataset failed (HTTP ${response.status}).`);
     state.catalog = body.catalog || await fetchJson('/api/datasets');
-    populateCatalog(body.dataset_id);
-    if (status) status.textContent = `Opened ${body.dataset_id}`;
-    const dialog = $('open-dialog');
-    if (dialog?.open) dialog.close();
-    await loadDataset(body.dataset_id);
-    return true;
+    // Refresh the catalog but keep the selector on the committed dataset until the new one commits.
+    populateCatalog(committedDatasetId() || 'synthetic');
+    if (status) status.textContent = `Loading ${body.dataset_id}…`;
+    const opened = await commitDataset(body.dataset_id);
+    if (opened) {
+      if (status) status.textContent = `Opened ${body.dataset_id}`;
+      const dialog = $('open-dialog');
+      if (dialog?.open) dialog.close();
+    } else if (status) {
+      status.textContent = `Verified ${body.dataset_id}, but it could not be displayed. The previous dataset is unchanged.`;
+    }
+    return opened;
   } catch (error) {
     if (status) status.textContent = error.message;
     showNotice('Could not open prepared dataset', `${error.message} No dataset was opened.`, true);
     return false;
+  } finally {
+    releaseBusy();
   }
 }
 
@@ -268,17 +354,20 @@ function refreshPlots() {
 
 async function selectTunnel(id, source = 'interface', updatePlots = true, details = null) {
   if (!state.payload?.analysis.members.some(member => member.tunnel_id === id)) return;
+  const epoch = state.commitEpoch;
   state.selectedId = id;
   state.selectionSource = source;
   renderSelected(state);
   await state.viewer.select(id).catch(error => showNotice('3D selection error', error.message, true));
+  if (epoch !== state.commitEpoch) return; // a newer dataset was committed while awaiting
   await state.physicochemistry.selectTunnel(id);
+  if (epoch !== state.commitEpoch) return;
   if (Number.isInteger(details?.pointIndex)) {
     const point = state.physicochemistry.scalar?.points.find(item => item.source_index === details.pointIndex);
     const layerId = point?.layer_id || point?.zero_length_layer_ids?.[0];
     if (layerId) await state.physicochemistry.selectLayer(layerId, '3D viewer point');
   }
-  if (updatePlots) refreshPlots();
+  if (updatePlots && epoch === state.commitEpoch) refreshPlots();
 }
 
 function applyVisibility(updatePlots = true) {
@@ -302,7 +391,22 @@ function attachEvents() {
     const item = state.catalog.datasets.find(entry => entry.id === $('dataset-select').value);
     if (!item.available) showNotice('Dataset setup required', item.reason);
     else hideNotice();
+    refreshLoadButton();
   });
+  // Exports must never silently refer to a dataset other than the one on screen.
+  for (const containerId of ['export-links', 'pc-export-links']) {
+    $(containerId).addEventListener('click', event => {
+      const link = event.target.closest('a[data-dataset-id]');
+      if (!link) return;
+      const stale = state.loading || !state.payload || link.dataset.datasetId !== state.payload.dataset.id
+        || (link.dataset.absolute !== undefined && (Number(link.dataset.absolute) !== state.tolerance.absolute
+          || Number(link.dataset.relative) !== state.tolerance.relative));
+      if (stale) {
+        event.preventDefault();
+        showNotice('Export blocked', 'This export does not match the dataset currently displayed, or a dataset operation is still running. Wait for loading to finish and retry.', true);
+      }
+    });
+  }
   $('dismiss-notice').addEventListener('click', hideNotice);
   $('tunnel-list').addEventListener('click', event => {
     const visibility = event.target.closest('[data-visibility]');
@@ -364,6 +468,10 @@ function attachEvents() {
     const relative = Number(relativeRaw);
     if (absoluteRaw === '' || relativeRaw === '' || !Number.isFinite(absolute) || absolute < 0 || !Number.isFinite(relative) || relative < 0) {
       showNotice('Invalid comparison tolerance', 'Enter finite non-negative numbers for absolute tolerance (Å) and dimensionless relative tolerance.', true);
+      return;
+    }
+    if (!state.payload) {
+      showNotice('No dataset loaded', 'Load a dataset before applying a comparison tolerance.', true);
       return;
     }
     await loadDataset(state.payload.dataset.id, {
