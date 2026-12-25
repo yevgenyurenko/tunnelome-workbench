@@ -33,6 +33,11 @@ export class MolecularViewport {
       }
     })();
   }
+  async invalidate() {
+    this.calls.push(['invalidate']);
+    this.generation += 1; this.datasetId = null; this.sceneManifest = [];
+    this.selectedTunnelId = null; this.selectedLayerId = null; this.proteinsReady = Promise.resolve();
+  }
   async select(id) {
     this.calls.push(['select', id]);
     if (this.hooks.beforeSelect) await this.hooks.beforeSelect(id);

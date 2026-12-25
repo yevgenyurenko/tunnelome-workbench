@@ -414,6 +414,150 @@ await test('15A-APP-01: load button names a pending selector choice instead of i
   assert.equal(byId('load-dataset').textContent, 'Reload dataset');
 });
 
+
+// ====================================================================================================
+// Task 14A-V: post-commit failure reporting and explicit degraded state (deterministic fault injection)
+// ====================================================================================================
+const statusText = () => byId('open-bundle-status').textContent;
+const plotsCleared = () => byId('radius-plot').data == null && byId('similarity-plot').data == null
+  && /unavailable|failed/i.test(byId('radius-plot').innerHTML) && /unavailable|failed/i.test(byId('similarity-plot').innerHTML);
+const failPlotlyOnce = () => {
+  const original = globalThis.window.Plotly.react; let armed = true;
+  globalThis.window.Plotly.react = async (...args) => { if (armed) { armed = false; throw new Error('simulated Plotly failure'); } return original(...args); };
+  return () => { globalThis.window.Plotly.react = original; };
+};
+function exportsBoundTo(id) {
+  const hrefs = snapshot().exportHrefs;
+  return hrefs.length > 0 && hrefs.every(href => href.startsWith(`/api/datasets/${encodeURIComponent(id)}/exports/`));
+}
+
+await test('14A-V-01: open prepared dataset, failure AFTER commit -> message states the new dataset is active', async () => {
+  await loadClean('a');
+  hooks.beforeLoad = async () => { throw new Error('simulated Mol* failure'); };
+  assert.equal(await app.openPreparedDataset('/bundles/c2'), false);
+  hooks.beforeLoad = null; await idle();
+  // identity: the new dataset IS committed everywhere that carries identity
+  assert.equal(state.payload.dataset.id, ids.c2);
+  assert.equal(byId('dataset-select').value, ids.c2, 'selector shows the committed dataset');
+  assert.ok(exportsBoundTo(ids.c2), 'exports are bound to the committed dataset');
+  assert.deepEqual(snapshot().tableRows, snapshot().members.slice().sort(), 'table belongs to the committed dataset');
+  // the message must describe that state and must not claim the previous dataset is unchanged
+  assert.match(statusText(), /now the active dataset/);
+  assert.doesNotMatch(statusText(), /previous\w* (displayed )?dataset .*unchanged/i);
+  assert.ok(statusText().includes(ids.c2) && /3D scene/.test(statusText()), statusText());
+  assert.match(noticeText(), /loaded with errors/i);
+  // every view that did not finish is cleared and labelled; nothing from dataset A remains visible
+  assert.equal(state.degraded?.stage, '3D scene');
+  assert.equal(byId('workspace').attributes['data-degraded-stage'], '3D scene');
+  assert.equal(byId('viewer-unavailable').hidden, false, '3D scene is marked unavailable');
+  assert.notEqual(state.viewer.datasetId, ids.a, 'previous dataset scene is gone');
+  assert.equal(state.viewer.datasetId, null);
+  assert.ok(plotsCleared(), 'plots are cleared, not left showing the previous dataset');
+  assert.match(byId('pc-member-title').textContent, /unavailable/i);
+  // reload repairs everything and removes the degraded marker
+  assert.equal(await app.loadDataset(ids.c2), true); await idle();
+  assert.equal(state.degraded, null);
+  assert.equal(byId('viewer-unavailable').hidden, true);
+  assert.equal(byId('workspace').attributes['data-degraded-stage'], undefined);
+  assertConsistent(ids.c2, 'reload after degraded state');
+});
+
+await test('14A-V-02: open prepared dataset, failure BEFORE commit -> previous dataset truthfully reported unchanged', async () => {
+  await loadClean('a');
+  const before = snapshot();
+  net.failNext.push({ predicate: (url, method) => method === 'GET' && url.includes(encodeURIComponent(ids.c1)) && !url.includes('/physicochemistry/'), error: new TypeError('Failed to fetch') });
+  assert.equal(await app.openPreparedDataset('/bundles/c1'), false); await idle();
+  assert.equal(state.lastOutcome.committed, false);
+  assert.match(statusText(), new RegExp(`previously displayed dataset "${ids.a}" is unchanged`));
+  assert.doesNotMatch(statusText(), /now the active dataset/);
+  assert.deepEqual(snapshot(), before, 'no state changed');
+  assert.equal(state.degraded, null);
+  assert.match(noticeText(), /Could not load dataset/);
+});
+
+await test('14A-V-03: failure during plot rendering after commit clears the plots (no previous-dataset chart) and is reported', async () => {
+  await loadClean('a');
+  const restore = failPlotlyOnce();
+  try { assert.equal(await app.loadDataset(ids.c1), false); } finally { restore(); }
+  await idle();
+  assert.equal(state.lastOutcome.committed, true); assert.equal(state.lastOutcome.stage, 'plots');
+  assert.equal(state.payload.dataset.id, ids.c1); assert.equal(byId('dataset-select').value, ids.c1);
+  assert.ok(exportsBoundTo(ids.c1));
+  assert.ok(plotsCleared(), `plots must not show dataset A: ${byId('radius-plot').innerHTML}`);
+  assert.equal(state.viewer.datasetId, ids.c1, 'the 3D scene finished and belongs to the committed dataset');
+  assert.equal(byId('viewer-unavailable').hidden, true);
+  assert.match(noticeText(), /loaded with errors/i); assert.match(noticeText(), /plots/);
+  assert.match(byId('pc-member-title').textContent, /unavailable/i, 'the not-yet-run physicochemistry stage is not left implying a result');
+  assert.equal(await app.loadDataset(ids.c1), true); await idle();
+  assert.equal(state.degraded, null); assertConsistent(ids.c1, 'plots recovered');
+});
+
+await test('14A-V-04: failure during physicochemistry update after commit is reported; geometry views stay valid', async () => {
+  await loadClean('a');
+  state.physicochemistry.cache.clear(); state.physicochemistry.summaryCache.clear();
+  net.failNext.push({ predicate: (url, method) => method === 'GET' && url.includes('/physicochemistry/') && url.includes(encodeURIComponent(ids.c2)), error: new TypeError('Failed to fetch') });
+  assert.equal(await app.loadDataset(ids.c2), false); await idle();
+  assert.equal(state.lastOutcome.committed, true); assert.equal(state.lastOutcome.stage, 'physicochemistry panel');
+  assert.equal(state.payload.dataset.id, ids.c2); assert.equal(byId('dataset-select').value, ids.c2);
+  assert.match(byId('pc-member-title').textContent, /unavailable/i);
+  assert.match(byId('pc-summary-namespaces').innerHTML, /not zero/i, 'missing is not rendered as zero');
+  assert.equal(state.viewer.datasetId, ids.c2, 'scene unaffected');
+  assert.deepEqual(snapshot().radiusIds, snapshot().members.slice().sort(), 'plots unaffected and belong to the committed dataset');
+  assert.match(noticeText(), /physicochemistry panel/);
+  state.physicochemistry.cache.clear(); state.physicochemistry.summaryCache.clear();
+  assert.equal(await app.loadDataset(ids.c2), true); await idle();
+  assertConsistent(ids.c2, 'physicochemistry recovered');
+});
+
+await test('14A-V-05: tolerance failure after commit keeps exports, inputs and committed tolerance coherent', async () => {
+  await loadClean('a');
+  byId('tol-absolute').value = '3'; byId('tol-relative').value = '0';
+  hooks.beforeLoad = async () => { throw new Error('simulated Mol* failure'); };
+  await byId('apply-tolerance').fire('click'); await idle();
+  hooks.beforeLoad = null;
+  assert.equal(state.tolerance.absolute, 3, 'tolerance was committed with the payload');
+  assert.equal(byId('tol-absolute').value, '3');
+  assert.ok(snapshot().exportHrefs.every(href => href.includes('absolute_tolerance=3&relative_tolerance=0')), 'exports carry the committed tolerance');
+  assert.equal(state.degraded?.stage, '3D scene'); assert.ok(plotsCleared());
+  // an export link for the previous tolerance is refused
+  const stale = { dataset: { datasetId: ids.a, absolute: '2', relative: '0' } };
+  const event = { target: { closest: () => stale }, prevented: false, preventDefault() { this.prevented = true; } };
+  await byId('export-links').fire('click', event);
+  assert.equal(event.prevented, true, 'export with the old tolerance identity is blocked');
+  assert.equal(await app.loadDataset(ids.a, { tolerance: { absolute: 2, relative: 0 }, keepSelection: true, preserveFilters: true }), true); await idle();
+  assertConsistent(ids.a, 'tolerance restored');
+});
+
+await test('14A-V-06: tolerance failure BEFORE commit restores the inputs to the active tolerance', async () => {
+  await loadClean('a');
+  const before = snapshot();
+  byId('tol-absolute').value = '3'; byId('tol-relative').value = '0.5';
+  net.failNext.push({ predicate: (url, method) => method === 'GET' && url.includes('absolute_tolerance=3'), error: new TypeError('Failed to fetch') });
+  await byId('apply-tolerance').fire('click'); await idle();
+  assert.equal(byId('tol-absolute').value, String(before.tolerance.absolute), 'rejected value is not left in the input');
+  assert.equal(byId('tol-relative').value, String(before.tolerance.relative));
+  assert.deepEqual(snapshot(), before);
+  assert.match(noticeText(), /previously displayed dataset .* is unchanged/);
+  assert.equal(state.degraded, null);
+});
+
+await test('14A-V-07: a rejected concurrent request neither alters the degraded marker nor claims a dataset change', async () => {
+  await loadClean('a');
+  hooks.beforeLoad = async () => { throw new Error('simulated Mol* failure'); };
+  assert.equal(await app.loadDataset(ids.c2), false);
+  hooks.beforeLoad = null; await idle();
+  const degraded = JSON.stringify(state.degraded);
+  const gate = inFlight(url => url.includes(encodeURIComponent(ids.c3)));
+  const running = app.loadDataset(ids.c3); await settle();
+  assert.equal(await app.loadDataset(ids.c1), false, 'concurrent request rejected');
+  assert.match(noticeText(), /Another operation is in progress/);
+  assert.equal(byId('dataset-select').value, ids.c2, 'selector stays on the committed dataset while another load runs');
+  assert.equal(JSON.stringify(state.degraded), degraded, 'degraded marker untouched by a rejected request');
+  gate.release(); assert.equal(await running, true); await idle();
+  assert.equal(state.degraded, null, 'a successful commit clears the degraded marker');
+  assertConsistent(ids.c3, 'after concurrent rejection and successful load');
+});
+
 const summary = {
   status: results.every(result => result.status === 'PASS') ? 'PASS' : 'FAIL',
   static_dir: staticDir,

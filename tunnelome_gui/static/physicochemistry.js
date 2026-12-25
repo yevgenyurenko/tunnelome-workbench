@@ -39,6 +39,7 @@ export class PhysicochemistryWorkspace {
     this.selectedLayerId = null;
     this.layerGeneration = 0;
     this.generation = 0;
+    this.lastError = null;
     this.colorGeneration = 0;
     this.appearanceQueue = Promise.resolve();
     this.appliedColorMode = null;
@@ -120,6 +121,17 @@ export class PhysicochemistryWorkspace {
     if ($('pc-layer-plot').data) window.Plotly.purge($('pc-layer-plot'));
   }
 
+  // 14A-V: explicit "could not be shown" state used when the surrounding dataset load failed after commit.
+  markUnavailable(message) {
+    this.generation += 1;
+    this.colorGeneration += 1;
+    this.appliedColorMode = null;
+    this.clearSelectionData();
+    $('pc-member-title').textContent = 'Physicochemistry unavailable';
+    this.clearRendering(`${message} Values are unavailable, not zero.`);
+    $('pc-workspace').setAttribute('aria-busy', 'false');
+  }
+
   renderUnavailable(memberId, reason) {
     const member = this.state.payload?.analysis.members.find(item => item.tunnel_id === memberId);
     $('pc-member-title').textContent = `${member ? shortName(member) : memberId || 'No source selection'} · physicochemistry unavailable`;
@@ -140,6 +152,7 @@ export class PhysicochemistryWorkspace {
   async selectTunnel(memberId) {
     // Invalidate both selection and colouring before every possible early return.
     const generation = ++this.generation;
+    this.lastError = null;
     this.colorGeneration += 1;
     this.appliedColorMode = null;
     const requestedStart = this.start;
@@ -159,6 +172,7 @@ export class PhysicochemistryWorkspace {
         await this.applyTunnelColors();
       } catch (error) {
         if (this.currentSelection(generation, memberId, datasetId, contentKey)) {
+          this.lastError = error;
           this.notify('Physicochemistry unavailable-state error', error.message, true);
         }
       } finally {
@@ -197,6 +211,10 @@ export class PhysicochemistryWorkspace {
       this.metrics.interactions.push({ kind: 'tunnel_selection', memberId, milliseconds: performance.now() - interactionStarted });
     } catch (error) {
       if (this.currentSelection(generation, memberId, datasetId, contentKey)) {
+        this.lastError = error;
+        // Do not leave the "loading…" placeholder (or half-rendered content) as if it were a result.
+        this.clearSelectionData();
+        this.renderUnavailable(memberId, `Physicochemistry could not be loaded: ${error.message}`);
         this.notify('Physicochemistry loading error', error.message, true);
       }
     } finally {

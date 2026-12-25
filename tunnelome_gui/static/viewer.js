@@ -118,6 +118,26 @@ export class MolecularViewport {
       .finally(() => { if (this.loadGeneration === generation) this.fitCamera(false); });
   }
 
+  // 14A-V: discard whatever scene exists (possibly partial or belonging to another dataset) and stop
+  // background structure loading, so a failed load can never leave stale geometry on screen.
+  async invalidate() {
+    this.loadGeneration += 1;
+    this.records = [];
+    this.sceneManifest = [];
+    this.proteinByStructure = new Map();
+    this.proteinPromises = new Map();
+    this.proteinByStructureGeneration = new Map();
+    this.memberStructure = new Map();
+    this.memberById = new Map();
+    this.structureMeta = new Map();
+    this.getStructure = null;
+    this.selectedTunnelId = null;
+    this.selectedLayerId = null;
+    this.selectedLayerLoci = null;
+    this.proteinsReady = Promise.resolve();
+    if (this.plugin) await this.plugin.clear();
+  }
+
   async loadRemainingProteins(structureIds, onLoaded, onError, generation = this.loadGeneration) {
     for (const structureId of structureIds) {
       if (this.loadGeneration !== generation) return;

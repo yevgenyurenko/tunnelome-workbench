@@ -22,6 +22,7 @@ const state = {
   annotations: {}, bundle: null,
   structureById: new Map(), structureAssociations: {}, structureCache: new Map(),
   loading: false, busyLabel: '', commitEpoch: 0, plotQueue: Promise.resolve(), viewer: null,
+  lastOutcome: null, degraded: null, plotsUnavailable: false, lastPlotError: null,
   physicochemistry: null, refreshLegacyPlots: null,
 };
 state.viewer = new MolecularViewport($('molstar-viewport'), (id, source, details) => selectTunnel(id, source, true, details));
@@ -205,6 +206,46 @@ function rejectConcurrent(request) {
   return false;
 }
 
+// ---- 14A-V: explicit degraded state -------------------------------------------------------------
+// After the commit point the dataset identity (selector, tables, provenance, exports) is already the
+// new one. If a later stage fails, every view that did not finish is cleared and labelled unavailable
+// so that nothing from the previous dataset (or a half-built scene) is presented as belonging to it.
+const VIEW_STAGES = ['3D scene', 'plots', 'physicochemistry panel'];
+function viewsFrom(stage) {
+  const index = VIEW_STAGES.indexOf(stage);
+  return index >= 0 ? VIEW_STAGES.slice(index) : VIEW_STAGES.slice(); // 'commit' stage: nothing is trustworthy
+}
+function invalidatePlots(message) {
+  state.plotsUnavailable = true;
+  for (const id of ['radius-plot', 'similarity-plot']) {
+    const element = $(id);
+    try { if (element.data && window.Plotly) window.Plotly.purge(element); } catch { /* element is cleared below anyway */ }
+    element.innerHTML = `<p class="muted view-unavailable" role="status">${escapeHtml(message)}</p>`;
+  }
+  $('pair-readout').textContent = 'Plots unavailable for this dataset view. Use Reload dataset.';
+}
+async function invalidateViews(stage, reason) {
+  const dataset = committedDatasetId();
+  const cleared = viewsFrom(stage);
+  if (cleared.includes('3D scene')) {
+    try { await state.viewer.invalidate(); } catch { /* scene is hidden below regardless */ }
+    $('viewer-unavailable-reason').textContent = `${reason} Dataset "${dataset}" is active but its 3D scene is not available. Use Reload dataset.`;
+    $('viewer-unavailable').hidden = false;
+  }
+  if (cleared.includes('plots')) invalidatePlots(`Plots for "${dataset}" are unavailable: ${reason} Use Reload dataset.`);
+  if (cleared.includes('physicochemistry panel')) {
+    state.physicochemistry.markUnavailable(`Physicochemistry for "${dataset}" is unavailable: ${reason}`);
+  }
+  state.degraded = { datasetId: dataset, stage, cleared };
+  $('workspace').setAttribute('data-degraded-stage', stage);
+  return cleared;
+}
+function clearDegraded() {
+  state.degraded = null;
+  $('workspace').removeAttribute('data-degraded-stage');
+  $('viewer-unavailable').hidden = true;
+}
+
 async function loadDataset(id, options = {}) {
   const label = options.tolerance ? `applying comparison tolerance to ${id}` : `loading dataset ${id}`;
   if (!acquireBusy(label)) return rejectConcurrent(options.tolerance ? 'apply the tolerance' : `load dataset "${id}"`);
@@ -220,6 +261,8 @@ async function loadDataset(id, options = {}) {
 async function commitDataset(id, options = {}) {
   let committed = false;
   let stage = 'request';
+  const previousId = committedDatasetId();
+  state.lastOutcome = { requested: id, committed: false, stage, error: null, previousId };
   try {
     const requestedTolerance = options.tolerance || null;
     const payload = await fetchJson(datasetUrl(id, requestedTolerance));
@@ -241,6 +284,8 @@ async function commitDataset(id, options = {}) {
     // ---- commit point: everything below runs synchronously up to the first await ----
     stage = 'commit';
     committed = true;
+    state.lastOutcome = { requested: id, committed: true, stage, error: null, previousId };
+    clearDegraded();
     state.commitEpoch += 1;
     state.payload = payload;
     state.annotations = payload.member_annotations || {};
@@ -269,6 +314,7 @@ async function commitDataset(id, options = {}) {
     renderMetrics(state);
     renderSelected(state);
     stage = '3D scene';
+    state.lastOutcome.stage = stage;
     await state.viewer.load(payload, state.colors, {
       getStructure: fetchStructure,
       selectedId: state.selectedId,
@@ -278,22 +324,30 @@ async function commitDataset(id, options = {}) {
     applyVisibility(false);
     await state.viewer.select(state.selectedId);
     stage = 'plots';
-    await refreshPlots();
+    state.lastOutcome.stage = stage;
+    if (!(await refreshPlots())) throw state.lastPlotError || new Error('Plot rendering failed.');
     stage = 'physicochemistry panel';
+    state.lastOutcome.stage = stage;
     await state.physicochemistry.selectTunnel(state.selectedId);
+    if (state.physicochemistry.lastError) throw state.physicochemistry.lastError;
     $('pair-readout').textContent = 'Select a cell to inspect a pair.';
     return true;
   } catch (error) {
+    state.lastOutcome = { ...state.lastOutcome, committed, stage, error: error.message };
     if (!committed) {
       // Nothing was changed: the previously committed dataset (if any) remains fully active.
       const active = state.payload ? ` The previously displayed dataset "${state.payload.dataset.id}" is unchanged.` : '';
       showNotice('Could not load dataset', `${error.message} No partial dataset was substituted.${active}`, true);
       if (!state.payload) $('dataset-title').textContent = 'Dataset unavailable';
+      // A rejected tolerance request must not leave the rejected numbers in the inputs while the
+      // active (unchanged) tolerance is what the tables, plots and exports reflect.
+      if (state.payload) syncToleranceInputs();
     } else {
       // The new dataset is committed (selector, tables, exports and provenance agree); only a later
-      // stage failed, so say exactly which view is incomplete instead of implying a clean load.
+      // stage failed. Clear every view that did not finish and say exactly what is and is not usable.
+      const cleared = await invalidateViews(stage, `${stage} did not finish: ${error.message}`);
       showNotice('Dataset loaded with errors',
-        `"${state.payload.dataset.id}" is the active dataset but its ${stage} did not finish: ${error.message} Use Reload dataset before relying on that view.`, true);
+        `"${state.payload.dataset.id}" is now the active dataset (selector, tables, provenance and exports refer to it), but its ${stage} did not finish: ${error.message} Cleared as unavailable: ${cleared.join(', ')}. Use Reload dataset before relying on those views.`, true);
     }
     return false;
   }
@@ -325,7 +379,15 @@ async function openPreparedDataset(path) {
       const dialog = $('open-dialog');
       if (dialog?.open) dialog.close();
     } else if (status) {
-      status.textContent = `Verified ${body.dataset_id}, but it could not be displayed. The previous dataset is unchanged.`;
+      const outcome = state.lastOutcome || {};
+      if (outcome.committed) {
+        // 14A-V: the new dataset IS active; only part of its display failed.
+        status.textContent = `Opened ${body.dataset_id}, but its ${outcome.stage} did not finish. "${body.dataset_id}" is now the active dataset; the incomplete views were cleared. Use Reload dataset.`;
+      } else if (outcome.previousId) {
+        status.textContent = `Verified ${body.dataset_id}, but it could not be displayed. The previously displayed dataset "${outcome.previousId}" is unchanged.`;
+      } else {
+        status.textContent = `Verified ${body.dataset_id}, but it could not be displayed. No dataset is currently displayed.`;
+      }
     }
     return opened;
   } catch (error) {
@@ -339,7 +401,11 @@ async function openPreparedDataset(path) {
 
 function refreshPlots() {
   state.plotQueue = state.plotQueue.then(async () => {
-    if (!state.payload) return;
+    if (!state.payload) return true;
+    if (state.plotsUnavailable) {
+      for (const id of ['radius-plot', 'similarity-plot']) $(id).innerHTML = '';
+    }
+    state.lastPlotError = null;
     await Promise.all([
       renderRadiusPlot($('radius-plot'), state.payload.analysis.members, state.colors, state.visibility, state.selectedId,
         (id, source, point) => selectTunnel(id, `${source} · point ${point.customdata[2]}`, true, { pointIndex: point.customdata[2] })),
@@ -348,7 +414,16 @@ function refreshPlots() {
         selectTunnel(id, 'similarity heatmap');
       }),
     ]);
-  }).catch(error => showNotice('Plot rendering error', error.message, true));
+    state.plotsUnavailable = false;
+    return true;
+  }).catch(error => {
+    // Never leave the previous dataset's (or a half-updated) chart on screen as if it were current.
+    state.lastPlotError = error;
+    const dataset = committedDatasetId();
+    invalidatePlots(`Plot rendering failed${dataset ? ` for "${dataset}"` : ''}: ${error.message}`);
+    showNotice('Plot rendering error', `${error.message} The plots were cleared instead of showing outdated content. Use Reload dataset.`, true);
+    return false;
+  });
   return state.plotQueue;
 }
 
