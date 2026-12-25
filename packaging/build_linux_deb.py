@@ -19,7 +19,9 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+sys.dont_write_bytecode = True
 from generate_icons import generate_all  # noqa: E402
+from payload import add_demos_and_userdocs, product_files  # noqa: E402
 from scripts.build_release_package import (  # noqa: E402
     VERSION,
     collect_files,
@@ -54,7 +56,8 @@ def build_deb(
         raise SystemExit("dpkg-deb is required to build the Linux DEB package.")
 
     assets_dir = REPO_ROOT / "packaging" / "assets"
-    generate_all(assets_dir)
+    if not (assets_dir / "tunnelome.ico").is_file():
+        generate_all(assets_dir)
 
     deb_ver = _deb_version(version)
     pkg_basename = f"tunnelome-workbench_{deb_ver}_{arch}"
@@ -67,7 +70,7 @@ def build_deb(
     app_dir.mkdir(parents=True)
 
     # Copy allowlisted tracked repo files (zero restricted fixtures).
-    for relative in collect_files(REPO_ROOT):
+    for relative in product_files(collect_files(REPO_ROOT)):
         src = REPO_ROOT / relative
         dst = app_dir / relative
         dst.parent.mkdir(parents=True, exist_ok=True)
@@ -88,6 +91,8 @@ def build_deb(
     if check.qc_report.get("status") != "pass":
         raise SystemExit(f"Staged synthetic ensemble QC failed: {check.qc_report}")
     print(f"Pre-build gate PASS: synthetic ensemble ({check.qc_report['accepted_member_count']} members)")
+
+    add_demos_and_userdocs(app_dir)
 
     # Preserve third-party license notices.
     notices = (
@@ -158,6 +163,18 @@ def build_deb(
         "NoDisplay=false\n"
     )
     (apps_dir / "tunnelome-workbench-stop.desktop").write_text(desktop_stop, encoding="utf-8", newline="\n")
+
+    desktop_guide = (
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        "Name=Tunnelome Workbench Quick Start\n"
+        "Comment=Open the Quick Start guide (PDF)\n"
+        "Exec=xdg-open /opt/tunnelome-workbench/userdocs/Tunnelome_Workbench_Quick_Start.pdf\n"
+        "Icon=tunnelome-workbench\n"
+        "Terminal=false\n"
+        "Categories=Science;Chemistry;Biology;\n"
+    )
+    (apps_dir / "tunnelome-workbench-quickstart.desktop").write_text(desktop_guide, encoding="utf-8", newline="\n")
 
     # Hicolor icons
     for size in (64, 128, 256):

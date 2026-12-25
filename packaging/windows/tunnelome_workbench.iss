@@ -12,7 +12,7 @@
   #define OutputDir "..\..\dist"
 #endif
 #ifndef OutputBaseFilename
-  #define OutputBaseFilename "Tunnelome_Workbench_v0.1.0-beta.2_Windows_x64_Setup"
+  #define OutputBaseFilename "Tunnelome_Workbench_0.1.0-beta.2_Setup"
 #endif
 #ifndef IconFile
   #define IconFile "..\assets\tunnelome.ico"
@@ -57,7 +57,9 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 Name: "{group}\Tunnelome Workbench"; Filename: "{app}\runtime\python\pythonw.exe"; Parameters: """{app}\packaging\desktop_launcher.py"""; WorkingDir: "{app}"; IconFilename: "{app}\packaging\assets\tunnelome.ico"; Comment: "Launch Tunnelome Workbench (offline local GUI)"
 Name: "{group}\Stop Tunnelome Workbench"; Filename: "{app}\runtime\python\pythonw.exe"; Parameters: """{app}\packaging\desktop_launcher.py"" --stop"; WorkingDir: "{app}"; IconFilename: "{app}\packaging\assets\tunnelome.ico"; Comment: "Cleanly stop the running Tunnelome Workbench server"
 Name: "{group}\Tunnelome Workbench (Terminal Diagnostics)"; Filename: "{app}\runtime\python\python.exe"; Parameters: """{app}\packaging\desktop_launcher.py"" --headless"; WorkingDir: "{app}"; IconFilename: "{app}\packaging\assets\tunnelome.ico"; Comment: "Launch with console output for troubleshooting"
-Name: "{group}\Quick Start Guide"; Filename: "{app}\docs\QUICKSTART.md"
+Name: "{group}\Quick Start Guide"; Filename: "{app}\userdocs\Tunnelome_Workbench_Quick_Start.pdf"
+Name: "{group}\Scientific Tutorial"; Filename: "{app}\userdocs\Tunnelome_Workbench_Scientific_Tutorial.pdf"
+Name: "{group}\Demonstration datasets"; Filename: "{app}\demos"
 Name: "{group}\{cm:UninstallProgram,Tunnelome Workbench}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\Tunnelome Workbench"; Filename: "{app}\runtime\python\pythonw.exe"; Parameters: """{app}\packaging\desktop_launcher.py"""; WorkingDir: "{app}"; IconFilename: "{app}\packaging\assets\tunnelome.ico"; Tasks: desktopicon; Comment: "Launch Tunnelome Workbench (offline local GUI)"
 

@@ -19,7 +19,10 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from packaging.generate_icons import generate_all  # noqa: E402
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from generate_icons import generate_all  # noqa: E402
+from payload import add_demos_and_userdocs, product_files  # noqa: E402
 from scripts.build_release_package import (  # noqa: E402
     VERSION,
     collect_files,
@@ -72,12 +75,14 @@ def build_installer(
     version: str = VERSION,
     runtime_archive: Path | None = None,
     iscc_path: Path | None = None,
+    stage_only: bool = False,
 ) -> Path:
-    iscc = find_iscc(iscc_path)
+    iscc = None if stage_only else find_iscc(iscc_path)
     assets_dir = REPO_ROOT / "packaging" / "assets"
-    generate_all(assets_dir)
+    if not (assets_dir / "tunnelome.ico").is_file():
+        generate_all(assets_dir)
 
-    archive = ensure_runtime_archive(runtime_archive)
+    archive = None if stage_only else ensure_runtime_archive(runtime_archive)
 
     stage = output_dir / "windows_stage"
     if stage.exists():
@@ -85,7 +90,7 @@ def build_installer(
     stage.mkdir(parents=True)
 
     # Copy allowlisted tracked repo files (never copies restricted fixtures).
-    for relative in collect_files(REPO_ROOT):
+    for relative in product_files(collect_files(REPO_ROOT)):
         src = REPO_ROOT / relative
         dst = stage / relative
         dst.parent.mkdir(parents=True, exist_ok=True)
@@ -99,7 +104,9 @@ def build_installer(
     shutil.copytree(assets_dir, pkg_dst / "assets")
 
     # Extract pinned Python embeddable runtime and ensure pythonw works identically.
-    extract_runtime(archive, stage / "runtime" / "python")
+    if archive is not None:
+        extract_runtime(archive, stage / "runtime" / "python")
+    add_demos_and_userdocs(stage)
     write_third_party_notices(stage)
 
     # Pre-build gate: verify the staged synthetic ensemble passes SHA256 validation.
@@ -113,8 +120,12 @@ def build_installer(
 
     normalize_staged_tree(stage)
 
+    if stage_only:
+        print(f"Stage only (no runtime, no installer): {stage}")
+        return stage
+
     # Output EXE
-    base_name = f"Tunnelome_Workbench_v{version}_Windows_x64_Setup"
+    base_name = f"Tunnelome_Workbench_{version}_Setup"
     iss_path = REPO_ROOT / "packaging" / "windows" / "tunnelome_workbench.iss"
     cmd = [
         str(iscc),
@@ -144,12 +155,14 @@ def main() -> int:
     parser.add_argument("--version", default=VERSION)
     parser.add_argument("--runtime-archive", type=Path)
     parser.add_argument("--iscc", type=Path)
+    parser.add_argument("--stage-only", action="store_true")
     args = parser.parse_args()
     build_installer(
         output_dir=args.output_dir,
         version=args.version,
         runtime_archive=args.runtime_archive,
         iscc_path=args.iscc,
+        stage_only=args.stage_only,
     )
     return 0
 
