@@ -95,7 +95,8 @@ def main() -> int:
     perf: dict = {}
     ids: dict[str, str] = {}
     proc = psutil.Process()
-    peak = {"server_rss_mib": 0.0, "browser_tree_rss_mib": 0.0, "samples": 0}
+    peak = {"server_rss_mib": 0.0, "browser_tree_rss_mib": 0.0, "samples": 0,
+            "note": "browser_tree = RSS summed over every descendant process of this harness (Playwright driver + Chrome processes); server = harness process incl. the in-process workbench server"}
     stop = threading.Event()
     browser_pid = {"pid": None}
 
@@ -103,10 +104,11 @@ def main() -> int:
         while not stop.is_set():
             try:
                 peak["server_rss_mib"] = max(peak["server_rss_mib"], proc.memory_info().rss / 2**20)
-                if browser_pid["pid"]:
-                    root = psutil.Process(browser_pid["pid"])
-                    total = root.memory_info().rss + sum(c.memory_info().rss for c in root.children(recursive=True))
-                    peak["browser_tree_rss_mib"] = max(peak["browser_tree_rss_mib"], total / 2**20)
+                total = 0
+                for child in proc.children(recursive=True):
+                    with contextlib.suppress(psutil.Error):
+                        total += child.memory_info().rss
+                peak["browser_tree_rss_mib"] = max(peak["browser_tree_rss_mib"], total / 2**20)
                 peak["samples"] += 1
             except psutil.Error:
                 pass
@@ -120,15 +122,6 @@ def main() -> int:
                 executable_path=args.executable_path, headless=not args.headed,
                 args=["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--no-sandbox"])
             result["browser_version"] = browser.version
-            with contextlib.suppress(Exception):
-                import subprocess
-                pids = subprocess.check_output(["pgrep", "-f", "--newest", "chrome"], text=True).split()
-                browser_pid["pid"] = None
-                for p in psutil.process_iter(["pid", "name", "cmdline"]):
-                    if "chrome" in (p.info["name"] or "") and "--type=" not in " ".join(p.info["cmdline"] or []):
-                        browser_pid["pid"] = p.info["pid"]
-                        break
-
             def new_context():
                 ctx = browser.new_context(viewport={"width": 1600, "height": 1000})
 
