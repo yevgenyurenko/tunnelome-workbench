@@ -65,6 +65,9 @@ def main() -> int:
     ap.add_argument("--executable-path")
     ap.add_argument("--min-available-mib", type=int, default=4096)
     ap.add_argument("--repeats", type=int, default=3)
+    ap.add_argument("--genuine-bundle", action="append", default=[], metavar="LABEL=PATH[:TUNNELS[:CHAIN_B]]",
+                    help="prepared genuine bundle to exercise in the browser (e.g. 7KVH=C:\\\\bundles\\\\cyp3a4_7kvh_all24_verified:24:14); "
+                         "optional expected tunnel count and expected chain-B tunnel count; repeatable")
     ap.add_argument("--headed", action="store_true")
     args = ap.parse_args()
     out_dir = args.output_dir
@@ -240,6 +243,51 @@ def main() -> int:
                 shot("12_genuine_cyp3a4_plots", ".analytics")
             else:
                 report.check("genuine CYP3A4 dataset available (needs --task06-root)", False, "NOT RUN: --task06-root absent")
+
+            # ------------------------------------------------ D2. operator-supplied genuine bundles (7KVH, GPCR, ...)
+            report.phase = "genuine_bundles"
+            genuine_results = {}
+            for spec in args.genuine_bundle:
+                label, _, rest = spec.partition("=")
+                parts = rest.split(":")
+                nums = []
+                while len(parts) > 1 and parts[-1].isdigit() and len(nums) < 2:
+                    nums.insert(0, int(parts.pop()))
+                path = ":".join(parts)
+                exp_tunnels = nums[0] if nums else None
+                exp_chain_b = nums[1] if len(nums) > 1 else None
+                ok = page.evaluate("p => window.tunnelomeApp.openPreparedDataset(p)", path)
+                idle(page)
+                gid = page.evaluate("window.tunnelomeApp.state.payload.dataset.id")
+                report.check(f"{label}: prepared genuine bundle opens", bool(ok), path)
+                runs = []
+                for _ in range(args.repeats):
+                    timed_load(ids["A"])
+                    runs.append(timed_load(gid))
+                s = snap()
+                members = page.evaluate("() => window.tunnelomeApp.state.payload.analysis.members.map(m => [m.member_id, m.mole_structure_chain_id, m.chain_id])")
+                chain_b = [m for m in members if m[1] == "B"]
+                report.check(f"{label}: every surface agrees with the committed dataset after {args.repeats} loads", not identity_problems(s, None) and all(r["ok"] for r in runs), identity_problems(s, None))
+                if exp_tunnels is not None:
+                    report.check(f"{label}: tunnel count equals the documented {exp_tunnels}", len(members) == exp_tunnels, len(members))
+                if exp_chain_b is not None:
+                    report.check(f"{label}: chain-B subset equals the documented {exp_chain_b}", len(chain_b) == exp_chain_b, len(chain_b))
+                sc = page.evaluate(SCENE_JS)
+                report.check(f"{label}: scene has one centerline and one bottleneck marker per tunnel", sc["kinds"].get("centerline") == len(members) == sc["kinds"].get("marker"), sc)
+                entry = {"tunnels": len(members), "chain_B": len(chain_b), "load_runs_ms": [round(r["load_ms"], 1) for r in runs],
+                         "load_median_ms": med([r["load_ms"] for r in runs]), "background_structures_median_ms": med([r["background_structures_ms"] for r in runs])}
+                pc_member = page.evaluate(FIRST_PC_MEMBER_JS)
+                if pc_member:
+                    ms = []
+                    for _ in range(args.repeats):
+                        page.evaluate("() => { const pc = window.tunnelomeApp.physicochemistry; pc.cache.clear(); pc.summaryCache.clear(); }")
+                        ms.append(page.evaluate("async id => { const t0 = performance.now(); await window.tunnelomeApp.selectTunnel(id, 'acceptance'); return performance.now() - t0; }", pc_member))
+                    idle(page)
+                    entry["physicochemistry_panel_cold_ms"] = [round(x, 1) for x in ms]
+                    entry["physicochemistry_panel_median_ms"] = med(ms)
+                shot(f"40_genuine_{label}_full_page")
+                genuine_results[label] = entry
+            perf["genuine_bundles"] = genuine_results
 
             # ------------------------------------------------ E. dataset switching timings (cold + warm x repeats)
             report.phase = "dataset_switching"
