@@ -597,6 +597,9 @@ function attachEvents() {
 async function initialize() {
   attachEvents();
   try {
+    const health = await fetchJson('/api/health');
+    const versionBadge = $('app-version');
+    if (versionBadge && health?.app_version) versionBadge.textContent = `v${health.release_version || health.app_version}`;
     state.catalog = await fetchJson('/api/datasets');
     populateCatalog();
     await state.viewer.initialize();

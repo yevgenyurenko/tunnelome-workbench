@@ -1,9 +1,11 @@
-# Tunnelome Workbench (`v0.1.0-beta.2`)
+# Tunnelome Workbench (`v0.1.0-beta.3`)
 
 Read-only, standard-library Python scientific core and CLI suite for provenance-pinned protein tunnel profile parsing, OverProt rigid-body coordinate transformation, manifest-driven ensemble import, tunnel–structure association verification, and deterministic comparative geometry export — with a local Mol*/Plotly interactive workbench (`tunnelome_gui/`) and a downloadable, self-contained demonstrator package.
 
 > **Private Beta Source Candidate — No Public License Selected**
-> This repository is an internal private-beta source candidate (`v0.1.0-beta.2`, PEP 440 `0.1.0b2`). No open-source or public license has been selected; redistribution rights and collaborator licensing remain pending explicit agreement. Historical alpha/beta documents and installers remain preserved under their original names.
+> This repository is an internal private-beta source candidate (`v0.1.0-beta.3`, PEP 440 `0.1.0b3`). No open-source or public license has been selected; redistribution rights and collaborator licensing remain pending explicit agreement. Historical alpha/beta documents and installers remain preserved under their original names.
+>
+> **`v0.1.0-beta.3` (Task 14A-P-FIX)** corrects the beta.2 plotting failure seen in short browser windows (compact layout on a 125 %-scaled display): the centreline-distance heatmap's colorbar unit title is placed to the right of the colour bar when the plot area is shorter than 60 px, so both profile panels and the physicochemistry panel render again. A visible version badge was added to the header. Scientific values, units, exports, CSP and vendor assets are unchanged. See `CHANGELOG.md`.
 
 ## Scope and Scientific Boundaries
 

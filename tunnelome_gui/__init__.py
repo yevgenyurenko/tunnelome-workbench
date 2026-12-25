@@ -3,4 +3,6 @@
 from .data import DatasetError, DatasetLoader
 
 __all__ = ["DatasetError", "DatasetLoader"]
-__version__ = "0.1.0b2"
+__version__ = "0.1.0b3"
+# Windows/PyPI display form of the same application version (PEP 440 stays authoritative).
+__release_version__ = "0.1.0-beta.3"

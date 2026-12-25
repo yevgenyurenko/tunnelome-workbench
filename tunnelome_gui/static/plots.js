@@ -62,9 +62,20 @@ export async function renderHeatmap(element, analysis, colors, selectedId, onPai
   const customdata = ids.map(row => ids.map(column => [
     row, column, shortName(members.get(row)), shortName(members.get(column)),
   ]));
+  const compact = (element.clientHeight || 205) < 160;
+  const margin = compact ? { l: 54, r: 10, t: 6, b: 44 } : { l: 62, r: 13, t: 9, b: 63 };
+  const availableWidth = Math.max((element.clientWidth || 375) - margin.l - margin.r, 40);
+  const availableHeight = Math.max((element.clientHeight || 205) - margin.t - margin.b, 40);
+  // Task 14A-P-FIX: a vertical colorbar whose unit title sits above it needs a plot area of about
+  // 51 px or more. The compact layout (short browser window) gives the heatmap a 90 px container,
+  // i.e. a 40 px plot area; Plotly 2.35.3 then derives an inverted colorbar axis domain and aborts
+  // the whole figure with "Something went wrong with axis scaling". Placing the same unit title to
+  // the right of the colour bar renders correctly in that container; taller layouts are unchanged.
+  const colorbarTitleSide = availableHeight >= 60 ? 'top' : 'right';
   const trace = {
     type: 'heatmap', x: labels, y: labels, z: pairwise.symmetric_distance_matrix,
-    customdata, zmin: 0, colorbar: { title: { text: 'Å', side: 'top' }, thickness: 9, len: 0.75, tickfont: { size: 9 } },
+    customdata, zmin: 0,
+    colorbar: { title: { text: 'Å', side: colorbarTitleSide }, thickness: 9, len: 0.75, tickfont: { size: 9 } },
     colorscale: [[0, '#163f4b'], [0.45, '#3b9f96'], [0.75, '#a8d5bc'], [1, '#f2d18a']],
     texttemplate: ids.length > 30 ? '' : (ids.length > 3 ? '%{z:.1f}' : '%{z:.2f}'),
     textfont: { size: ids.length > 3 ? 8 : 9, color: '#fff' },
@@ -75,10 +86,6 @@ export async function renderHeatmap(element, analysis, colors, selectedId, onPai
     { ...common, type: 'rect', x0: selectedIndex - 0.5, x1: selectedIndex + 0.5, y0: -0.5, y1: ids.length - 0.5 },
     { ...common, type: 'rect', x0: -0.5, x1: ids.length - 0.5, y0: selectedIndex - 0.5, y1: selectedIndex + 0.5 },
   ];
-  const compact = (element.clientHeight || 205) < 160;
-  const margin = compact ? { l: 54, r: 10, t: 6, b: 44 } : { l: 62, r: 13, t: 9, b: 63 };
-  const availableWidth = Math.max((element.clientWidth || 375) - margin.l - margin.r, 40);
-  const availableHeight = Math.max((element.clientHeight || 205) - margin.t - margin.b, 40);
   const side = Math.max(Math.min(availableWidth, availableHeight), 20);
   const xFraction = Math.min(1, side / availableWidth);
   const yFraction = Math.min(1, side / availableHeight);
@@ -88,6 +95,11 @@ export async function renderHeatmap(element, analysis, colors, selectedId, onPai
     xaxis: { side: 'bottom', tickangle: -35, tickfont: { size: ids.length > 30 ? 7 : 9 }, fixedrange: true, domain: centered(xFraction) },
     yaxis: { autorange: 'reversed', tickfont: { size: ids.length > 30 ? 7 : 9 }, fixedrange: true, domain: centered(yFraction) },
   };
+  // Task 14A-P-FIX: a figure left in this element by a previous render keeps internal colorbar
+  // and axis state that leaks into the next layout when the panel changes height (compact 90 px
+  // <-> standard 165 px), aborting the update with "Something went wrong with axis scaling".
+  // Start from a clean figure so every layout renders exactly like a fresh page.
+  if (element.data) window.Plotly.purge(element);
   await window.Plotly.react(element, [trace], layout, CONFIG);
   element.removeAllListeners('plotly_click');
   element.on('plotly_click', event => {

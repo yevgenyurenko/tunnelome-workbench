@@ -2,6 +2,41 @@
 
 All notable changes to Tunnelome Workbench are documented in this file.
 
+## [v0.1.0-beta.3] - 2026-12-25
+
+Task 14A-P-FIX: corrected beta.2 plotting failure and a visible version identifier.
+Version: display/Windows `0.1.0-beta.3`, PEP 440 `0.1.0b3`, Debian `0.1.0~beta3-1`.
+
+### Fixed
+- **Plot rendering failure in short browser windows (owner report, beta.2).** In the compact
+  layout (`@media (max-height: 850px)`, active on a 125 %-scaled 1080p display) the centreline
+  distance heatmap is 90 px tall, leaving a 40 px plot area. Plotly.js 2.35.3 positions a
+  vertical colorbar whose unit title sits above it (`title.side: 'top'`) by deriving the
+  colorbar's pseudo-axis domain; at a plot area of 50 px or less that domain is inverted
+  (`[0.375, 0.175]`), `_length` becomes negative and `setScale` throws
+  "Something went wrong with axis scaling". Because the two charts render through one
+  `Promise.all`, the failure cleared the radius profile, the heatmap and the physicochemistry
+  panel and showed "Dataset loaded with errors". The heatmap now places the same unit title to
+  the right of the colour bar when the plot area is shorter than 60 px (the unit "Å" stays on the
+  colour bar; the panel header badge is unchanged). Taller layouts keep the top-side title.
+  No scientific value, unit, axis, trace, export, CSP or vendor asset was changed.
+- Stale `tests/test_packaging.py` assertion for the Inno Setup internal base name
+  (`Tunnelome_Workbench_<version>_Setup`) corrected.
+
+### Added
+- Visible application version badge in the header (`v0.1.0-beta.3`), read at start-up from the
+  existing version source through `GET /api/health` (`app_version` PEP 440 plus new
+  `release_version` display form).
+- `tests/browser_plot_layout_14apfix.py`: targeted browser regression that renders the default
+  synthetic benchmark in the compact layout (1536×760) and at 1600×1000 and asserts real chart
+  content (radius-profile traces and axes, heatmap matrix, colorbar, plotted values equal to the
+  served payload). Fails on beta.2, passes on beta.3.
+
+### Changed
+- Third-party notices in the Windows installer and DEB builders corrected: Mol* 4.18.0 and
+  Plotly.js 2.35.3 are **locally modified** for strict-CSP compatibility (upstream and patched
+  SHA256 recorded, `CSP_PATCHES.md` referenced); licences unchanged (MIT).
+
 ## [Unreleased — Task 14A-F final beta.2 stabilization] - 2026-12-25
 
 Continues the 14A-R (DS) candidate `980a2e67d06683a7cb5fb3eab8595273373c2c8f`. Source candidate only; not a built or accepted release.

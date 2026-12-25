@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import __version__
+from . import __release_version__, __version__
 from .data import DatasetError, DatasetLoader
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -148,7 +148,7 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
             if path == "/api/health":
                 self._json({
                     "status": "ok", "service": "tunnelome-workbench", "schema_version": "1.1",
-                    "app_version": __version__,
+                    "app_version": __version__, "release_version": __release_version__,
                 })
             elif path == "/api/datasets":
                 self._json(self.loader.catalog())

@@ -26,12 +26,12 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
-VERSION = "0.1.0-beta.2"
-PEP440_VERSION = "0.1.0b2"
-RELEASE_DATE = "2026-12-24"
+VERSION = "0.1.0-beta.3"
+PEP440_VERSION = "0.1.0b3"
+RELEASE_DATE = "2026-12-25"
 PACKAGE_NAME = f"Tunnelome_Workbench_v{VERSION}"
 ARCHIVE_NAME = f"{PACKAGE_NAME}_Demonstrator.zip"
-ZIP_TIMESTAMP = (2026, 12, 24, 0, 0, 0)
+ZIP_TIMESTAMP = (2026, 12, 25, 0, 0, 0)
 
 ROOT_FILES = (
     "README.md",
