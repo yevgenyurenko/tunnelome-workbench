@@ -114,6 +114,7 @@ def build_deb(
         "#!/usr/bin/env bash\n"
         "set -euo pipefail\n"
         'APP_DIR="/opt/tunnelome-workbench"\n'
+        "export PYTHONDONTWRITEBYTECODE=1\n"
         'if [ -x "$APP_DIR/runtime/python/bin/python3" ]; then\n'
         '  PY="$APP_DIR/runtime/python/bin/python3"\n'
         "else\n"
@@ -212,6 +213,9 @@ def build_deb(
     postinst = (
         "#!/bin/sh\n"
         "set -e\n"
+        "# Drop bytecode that an older version's removal script may have written as root.\n"
+        "find /opt/tunnelome-workbench -type f -path '*/__pycache__/*.pyc' -delete 2>/dev/null || true\n"
+        "find /opt/tunnelome-workbench -type d -name '__pycache__' -empty -delete 2>/dev/null || true\n"
         "if command -v update-desktop-database >/dev/null 2>&1; then\n"
         "  update-desktop-database -q /usr/share/applications || true\n"
         "fi\n"
