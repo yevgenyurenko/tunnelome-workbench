@@ -42,7 +42,7 @@ class PackagingMetadataTests(unittest.TestCase):
             deb_build = load_module("build_linux_deb_14ar", REPO_ROOT / "packaging" / "build_linux_deb.py")
         finally:
             sys.path.pop(0)
-        self.assertEqual(deb_build._deb_version(BUILD.VERSION), "0.1.0~beta4-1")
+        self.assertEqual(deb_build._deb_version(BUILD.VERSION), "0.1.0~beta5-1")
         inno = (REPO_ROOT / "packaging" / "windows" / "tunnelome_workbench.iss").read_text(encoding="utf-8")
         self.assertIn('#define AppVersion "0.1.0-beta.5"', inno)
         self.assertIn('#define OutputBaseFilename "Tunnelome_Workbench_0.1.0-beta.5_Setup"', inno)

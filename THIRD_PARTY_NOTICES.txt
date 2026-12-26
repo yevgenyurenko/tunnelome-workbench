@@ -1,0 +1,52 @@
+Tunnelome Workbench — Third-Party Notices
+=========================================
+
+Tunnelome Workbench itself is a private scientific preview with no public licence
+selected yet. All rights remain reserved pending explicit owner licensing and
+distribution authorization.
+
+Bundled / Redistributed Third-Party Components
+----------------------------------------------
+
+1. Python 3.11.7 Embeddable Runtime (Windows x64 installer only; not committed to Git)
+   Source:  https://www.python.org/ftp/python/3.11.7/python-3.11.7-embed-amd64.zip
+   SHA256:  a5288b63b6218902e9184d75b5ab2aaa1d37b8aa57098193464d6a48aba01496
+   Licence: Python Software Foundation License Version 2
+   Local modification: `python311._pth` adds `..\..` (the package root) so
+   `runtime\python\python.exe -m tunnelome_gui` imports bundled application modules.
+   No other file in the Python runtime is modified. (The frozen beta.5 installer
+   copy of THIRD_PARTY_NOTICES.txt used the word "unmodified"; RUNTIME_INFO.txt
+   inside the runtime directory documents this exact single-line `.pth` edit.)
+   See: runtime\python\LICENSE.txt and runtime\python\RUNTIME_INFO.txt
+
+2. Mol* (`molstar`) 4.18.0 (vendored; locally patched for strict-CSP compatibility)
+   Source:  https://cdn.jsdelivr.net/npm/molstar@4.18.0/build/viewer/molstar.js
+   Original SHA256: 0dba8aea4c75a6816bdf900ba52e379e103715e9efe4e533cd9e8d304110a27d
+   Patched  SHA256: 481b47968d5cfdb774127db4a1be5de61a3a4e06777adf9a2cdc5ae4e99c6916
+   Licence: MIT License (Copyright (c) 2017 - now, Mol* contributors)
+   Modifications: static-syntax/closure replacements of runtime code generation and
+   skipping fetch on embedded WASM data: URIs (documented in
+   tunnelome_gui/static/vendor/CSP_PATCHES.md). No scientific behaviour altered.
+   See: tunnelome_gui/static/vendor/molstar/LICENSE
+
+3. Plotly.js (`plotly.js-dist-min`) 2.35.3 (vendored; locally patched for strict-CSP compatibility)
+   Source:  https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.3/plotly.min.js
+   Original SHA256: fc84e3cfa55d23d3654c562ea5deb3c274eb6972a6adf66941d1a821e34825e4
+   Patched  SHA256: 0d9d1209e4ef68b603f7b036e42dbe15fe4b19f9512db7c875292fb931b2ed9b
+   Licence: MIT License (Copyright (c) 2021 Plotly, Inc)
+   Modifications: static-syntax replacements of global-object fallback,
+   function-bind polyfill, and generator feature probe (documented in
+   tunnelome_gui/static/vendor/CSP_PATCHES.md). Rendering/numeric behaviour unchanged.
+   See: tunnelome_gui/static/vendor/plotly/LICENSE
+
+Build-Time Tooling (Not Redistributed in Repository or Installer Runtime)
+-------------------------------------------------------------------------
+- Inno Setup 6 (jrsoftware.org) — used only to compile the Windows Setup executable
+  wrapper. Not redistributed as source; installer stub is emitted by Inno Setup
+  under its own freeware/commercial-friendly licence terms.
+
+External Interoperability Only (Not Bundled or Redistributed)
+-------------------------------------------------------------
+- MOLE (2.5.24.6.8), OverProt, and MapSci are external upstream tools whose output
+  formats Tunnelome Workbench reads in read-only mode. No source code or binaries
+  from MOLE, OverProt, or MapSci are redistributed here.
