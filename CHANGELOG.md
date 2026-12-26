@@ -2,6 +2,20 @@
 
 All notable changes to Tunnelome Workbench are documented in this file.
 
+## [v0.1.0-beta.5] - 2026-12-26
+
+Task 14A-P-UPGRADE: fix the ordinary-user upgrade workflow.
+Version: display/Windows `0.1.0-beta.5`, PEP 440 `0.1.0b5`, Debian `0.1.0~beta5-1`.
+
+### Fixed
+- **Launcher no longer reconnects to an incompatible older server.** On second launch the
+  desktop launcher now reuses an already-running Workbench instance only when its
+  `/api/health` reports exactly the same `release_version` and `app_version` as the launcher
+  being started. A still-running instance of a different (typically older) version is not
+  reused; the launcher requests a clean authenticated shutdown of that instance via the
+  loopback `/__desktop_shutdown` endpoint and then starts the newly installed version, so
+  the browser is never left displaying stale application assets after an upgrade.
+
 ## [v0.1.0-beta.4] - 2026-12-25
 
 Task 14A-P-UX: usable private beta — direct access to every bundled demonstration, a native

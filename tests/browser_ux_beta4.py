@@ -113,7 +113,7 @@ def main() -> int:
             wait_settled(page)
 
             state = audit(page, checks, "initial-1536x760", lambda s: [
-                ("version badge v0.1.0-beta.4", s["badge"] == "v0.1.0-beta.4"),
+                ("version badge v0.1.0-beta.5", s["badge"] == "v0.1.0-beta.5"),
                 ("selector lists synthetic + 5 bundled demos + cyp3a4", len(s["options"]) == 7),
                 ("selector distinguishes synthetic demo, QC demo and genuine entries",
                  any("Demo A" in o["text"] and "synthetic demonstration" in o["text"] for o in s["options"])

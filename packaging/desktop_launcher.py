@@ -47,6 +47,8 @@ APP_ROOT = _HERE.parent if _HERE.name == "packaging" else _HERE
 if str(APP_ROOT) not in sys.path:
     sys.path.insert(0, str(APP_ROOT))
 
+from tunnelome_gui import __release_version__ as APP_RELEASE_VERSION  # noqa: E402
+from tunnelome_gui import __version__ as APP_VERSION  # noqa: E402
 from tunnelome_gui.data import DatasetError  # noqa: E402
 from tunnelome_gui.server import create_server  # noqa: E402
 
@@ -219,8 +221,8 @@ def _is_healthy(url: str, timeout: float = 1.0) -> bool:
         return False
 
 
-def _healthy_workbench_url(info: dict[str, Any] | None) -> str | None:
-    """Return a verified existing Workbench URL suitable for second-launch reuse."""
+def _loopback_url_from_info(info: dict[str, Any] | None) -> str | None:
+    """Return a validated loopback Workbench base URL from instance state, else None."""
     if not info:
         return None
     url = str(info.get("url", ""))
@@ -234,17 +236,60 @@ def _healthy_workbench_url(info: dict[str, Any] | None) -> str | None:
             or parsed.path not in {"", "/"}
         ):
             return None
-        with urllib.request.urlopen(url.rstrip("/") + "/api/health", timeout=1.0) as response:
+    except Exception:
+        return None
+    return url
+
+
+def _fetch_workbench_health(url: str, timeout: float = 1.0) -> dict[str, Any] | None:
+    """Return the /api/health payload if a Tunnelome Workbench server answers, else None."""
+    try:
+        with urllib.request.urlopen(url.rstrip("/") + "/api/health", timeout=timeout) as response:
             payload = json.loads(response.read().decode("utf-8"))
         if (
             response.status == 200
             and payload.get("status") == "ok"
             and payload.get("service") == "tunnelome-workbench"
         ):
-            return url
+            return payload
     except Exception:
         return None
     return None
+
+
+def _payload_matches_this_build(payload: dict[str, Any]) -> bool:
+    """True only when a responding server reports exactly this launcher's version."""
+    return (
+        payload.get("release_version") == APP_RELEASE_VERSION
+        and payload.get("app_version") == APP_VERSION
+    )
+
+
+def _healthy_workbench_url(info: dict[str, Any] | None) -> str | None:
+    """Return a verified existing Workbench URL suitable for second-launch reuse.
+
+    Only a server reporting the *same* application version is reused. A still-running
+    instance of a different (typically older) version is deliberately not reused,
+    because reusing it would silently serve stale application assets after an upgrade.
+    """
+    url = _loopback_url_from_info(info)
+    if not url:
+        return None
+    payload = _fetch_workbench_health(url)
+    if payload and _payload_matches_this_build(payload):
+        return url
+    return None
+
+
+def _incompatible_running_workbench(info: dict[str, Any] | None) -> bool:
+    """True if instance state points at a live Tunnelome server of a *different* version."""
+    url = _loopback_url_from_info(info)
+    if not url:
+        return False
+    payload = _fetch_workbench_health(url)
+    if not payload:
+        return False
+    return not _payload_matches_this_build(payload)
 
 
 def stop_running_instance(timeout: float = 5.0) -> int:
@@ -497,7 +542,8 @@ def main(argv: list[str] | None = None) -> int:
     no_browser = args.no_browser or os.environ.get("TUNNELOME_NO_BROWSER") == "1"
     no_window = args.headless or os.environ.get("TUNNELOME_NO_WINDOW") == "1"
 
-    existing_url = _healthy_workbench_url(_read_instance_state())
+    existing_info = _read_instance_state()
+    existing_url = _healthy_workbench_url(existing_info)
     if existing_url:
         _log(f"Reusing healthy {APP_NAME} instance at {existing_url}; no second server started.")
         if not no_browser:
@@ -506,6 +552,17 @@ def main(argv: list[str] | None = None) -> int:
             except Exception as exc:
                 _log(f"Failed to open existing Workbench URL automatically: {exc}")
         return 0
+
+    # An older/incompatible Tunnelome instance (for example a leftover beta.3 server
+    # from a previous installation) may still be running on the remembered port. Stop
+    # it through the authenticated loopback shutdown before starting this build so the
+    # browser is never left pointed at stale assets from a different version.
+    if _incompatible_running_workbench(existing_info):
+        _log(
+            "Detected a running Tunnelome Workbench instance of a different version; "
+            "requesting clean shutdown before starting this build."
+        )
+        stop_running_instance()
 
     try:
         server, bound_port, port_changed = _bind_server_with_safe_port(

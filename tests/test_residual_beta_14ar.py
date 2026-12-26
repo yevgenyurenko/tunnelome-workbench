@@ -139,7 +139,7 @@ class VersionAndHealthTests(unittest.TestCase):
             payload = json.loads(response.read())
             connection.close()
             self.assertEqual(response.status, 200)
-            self.assertEqual(payload["app_version"], "0.1.0b4")
+            self.assertEqual(payload["app_version"], "0.1.0b5")
             self.assertEqual(payload["app_version"], tunnelome_gui.__version__)
         finally:
             server.shutdown()

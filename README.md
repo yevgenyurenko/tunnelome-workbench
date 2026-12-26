@@ -1,4 +1,4 @@
-# Tunnelome Workbench (`v0.1.0-beta.4`)
+# Tunnelome Workbench (`v0.1.0-beta.5`)
 
 Read-only, standard-library Python scientific core and CLI suite for provenance-pinned protein tunnel profile parsing, OverProt rigid-body coordinate transformation, manifest-driven ensemble import, tunnel–structure association verification, and deterministic comparative geometry export — with a local Mol*/Plotly interactive workbench (`tunnelome_gui/`) and a downloadable, self-contained demonstrator package.
 

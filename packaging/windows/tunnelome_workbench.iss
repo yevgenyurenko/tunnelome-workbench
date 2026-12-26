@@ -3,7 +3,7 @@
 ; Per-user installation without administrator privileges.
 
 #ifndef AppVersion
-  #define AppVersion "0.1.0-beta.4"
+  #define AppVersion "0.1.0-beta.5"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\..\build\windows_stage"
@@ -12,7 +12,7 @@
   #define OutputDir "..\..\dist"
 #endif
 #ifndef OutputBaseFilename
-  #define OutputBaseFilename "Tunnelome_Workbench_0.1.0-beta.4_Setup"
+  #define OutputBaseFilename "Tunnelome_Workbench_0.1.0-beta.5_Setup"
 #endif
 #ifndef IconFile
   #define IconFile "..\assets\tunnelome.ico"
