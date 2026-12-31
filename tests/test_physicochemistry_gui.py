@@ -34,6 +34,9 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 class ExtendedFixture:
     def __init__(self, root: Path, source_format: str = "mole_json"):
+        # Temporary paths can be spelled with 8.3 short names on Windows (RUNNER~1),
+        # while prepared manifests record resolved long names.
+        root = root.resolve()
         self.root = root
         prepared = root / "prepared"
         build_prepared_cyp(prepared)
