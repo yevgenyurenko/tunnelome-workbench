@@ -28,6 +28,11 @@ sys.modules[_SPEC.name] = desktop_launcher
 _SPEC.loader.exec_module(desktop_launcher)
 
 
+if str(_LAUNCHER_PATH.parents[1]) not in sys.path:
+    sys.path.insert(0, str(_LAUNCHER_PATH.parents[1]))
+from tests._state_isolation import IsolatedStateTestCase  # noqa: E402
+
+
 class _MockWorkbenchHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802
         if self.path == "/api/health":
@@ -57,7 +62,7 @@ class _MockWorkbenchHandler(BaseHTTPRequestHandler):
         return
 
 
-class DesktopLauncher12CPREPFTests(unittest.TestCase):
+class DesktopLauncher12CPREPFTests(IsolatedStateTestCase):
     def test_post_delegates_non_shutdown_and_guards_shutdown_token(self) -> None:
         srv = ThreadingHTTPServer(("127.0.0.1", 0), _MockWorkbenchHandler)
         port = srv.server_address[1]

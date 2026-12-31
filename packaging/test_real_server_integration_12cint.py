@@ -21,10 +21,11 @@ desktop_launcher = importlib.util.module_from_spec(_SPEC)
 sys.modules[_SPEC.name] = desktop_launcher
 _SPEC.loader.exec_module(desktop_launcher)
 
+from tests._state_isolation import IsolatedStateTestCase  # noqa: E402
 from tunnelome_gui.server import create_server  # noqa: E402
 
 
-class RealServerIntegration12CINTTests(unittest.TestCase):
+class RealServerIntegration12CINTTests(IsolatedStateTestCase):
     def test_real_create_server_post_delegation_security_and_shutdown(self) -> None:
         srv = create_server(host="127.0.0.1", port=0, repo_root=ROOT)
         port = srv.server_address[1]

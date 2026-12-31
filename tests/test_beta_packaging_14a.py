@@ -13,6 +13,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scripts.build_release_package import normalize_staged_tree
+from tests._state_isolation import IsolatedStateTestCase
 from tunnelome_gui.server import create_server
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,7 +30,7 @@ LAUNCHER = load_local("desktop_launcher_14a", ROOT / "packaging" / "desktop_laun
 CORE_VALIDATOR = load_local("core_validator_14a", ROOT / "packaging" / "validate_bundled_core.py")
 
 
-class LauncherHardeningTests(unittest.TestCase):
+class LauncherHardeningTests(IsolatedStateTestCase):
     def test_token_state_is_private_and_second_launch_reuses_server(self):
         server = create_server(port=0, repo_root=ROOT)
         thread = threading.Thread(target=server.serve_forever, daemon=True)

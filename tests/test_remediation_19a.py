@@ -17,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
+from tests._state_isolation import IsolatedStateTestCase
 from tests.test_physicochemistry_gui import ExtendedFixture
 from tunnelome_core.dataset_bundle import bundle_generation, create_bundle
 from tunnelome_core.verified_io import pinned_reads, read_bytes, sha256_path
@@ -248,10 +249,11 @@ def _recorder(test: unittest.TestCase, *, healthy=False, redirect_to=None):
     return server, _serve(test, server)
 
 
-class LauncherTransportTests(unittest.TestCase):
+class LauncherTransportTests(IsolatedStateTestCase):
     TOKEN = "synthetic-token-19A-not-a-secret"
 
     def setUp(self):
+        super().setUp()
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.state = Path(temporary.name)
@@ -383,7 +385,7 @@ def _find_own_window(class_name: str | None, title: str | None):
 
 
 @unittest.skipUnless(os.name == "nt", "native Win32 behaviour")
-class NativeWin32Tests(unittest.TestCase):
+class NativeWin32Tests(IsolatedStateTestCase):
     def test_prototypes_are_declared_and_pointer_sized(self):
         import ctypes
         from ctypes import wintypes
