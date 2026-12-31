@@ -44,6 +44,7 @@ jobs:
           status=0
           python -m unittest discover -s tests -v > "$RUNNER_TEMP/tests.log" 2>&1 || status=$?
           cat "$RUNNER_TEMP/tests.log"
+          echo "::notice::unit and pipeline tests: $(grep -E '^(Ran |OK|FAILED)' "$RUNNER_TEMP/tests.log" | tr -d '\r' | tail -2 | tr '\n' ' ')"
           # Failure summaries become annotations, readable without signing in.
           if [ "$status" -ne 0 ]; then
             awk '/^(ERROR|FAIL): test/{name=$0; next}
@@ -55,7 +56,11 @@ jobs:
       - name: Run launcher and packaging tests
         run: |
           export TUNNELOME_STATE_DIR="$RUNNER_TEMP/tunnelome_state"
-          python -m unittest discover -s packaging -p "test_*.py" -v
+          status=0
+          python -m unittest discover -s packaging -p "test_*.py" -v > "$RUNNER_TEMP/packaging.log" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/packaging.log"
+          echo "::notice::launcher and packaging tests: $(grep -E '^(Ran |OK|FAILED)' "$RUNNER_TEMP/packaging.log" | tr -d '\r' | tail -2 | tr '\n' ' ')"
+          exit "$status"
 
       - name: Run reproducible synthetic ensemble and comparative CLI demo
         run: |
