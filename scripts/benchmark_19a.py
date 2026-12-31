@@ -37,13 +37,25 @@ def summary(samples: list[float]) -> dict[str, float]:
     }
 
 
-def timed(function, repeats: int) -> tuple[dict[str, float], object]:
+BUDGET_SECONDS = 45.0
+
+
+def note(message: str) -> None:
+    print(f"[{time.strftime('%H:%M:%S')}] {message}", file=sys.stderr, flush=True)
+
+
+def timed(function, repeats: int, label: str = "") -> tuple[dict[str, float], object]:
+    """Repeat up to ``repeats`` times; stop early once the time budget is spent."""
     samples, value = [], None
     for _ in range(repeats):
         gc.collect()
         started = time.perf_counter()
         value = function()
         samples.append((time.perf_counter() - started) * 1000)
+        if sum(samples) > BUDGET_SECONDS * 1000:
+            break
+    if label:
+        note(f"{label}: n={len(samples)} median={statistics.median(samples):.1f} ms")
     return summary(samples), value
 
 
@@ -76,7 +88,7 @@ def worker(tree: Path, bundles: dict[str, str]) -> dict:
                 for i in range(tunnels) for j in range(i + 1, tunnels)
             ]
 
-        stats, pairs = timed(all_pairs, 7)
+        stats, pairs = timed(all_pairs, 7, f"pairs {tunnels}x{points}")
         digest = hashlib.sha256(repr([
             (p.max_nearest_a_to_b.hex(), p.max_nearest_b_to_a.hex(), p.uncovered_a, p.uncovered_b)
             for p in pairs
@@ -98,13 +110,13 @@ def worker(tree: Path, bundles: dict[str, str]) -> dict:
         root = Path(directory)
         files = [p for p in root.rglob("*") if p.is_file()]
         entry["files"], entry["bytes"] = len(files), sum(p.stat().st_size for p in files)
-        entry["generation_token"], _ = timed(lambda: bundle_generation(root), 7)
-        entry["full_verification"], _ = timed(lambda: verify_bundle(root), 5)
+        entry["generation_token"], _ = timed(lambda: bundle_generation(root), 7, f"{label} token")
+        entry["full_verification"], _ = timed(lambda: verify_bundle(root), 5, f"{label} verify")
         entry["verify_and_parse"], imported = timed(
             lambda: (verify_bundle(root), import_ensemble(
-                root / "manifest.json", allow_content_addressed_reuse=True))[1], 3)
+                root / "manifest.json", allow_content_addressed_reuse=True))[1], 3, f"{label} verify+parse")
         entry["pairwise_analysis"], analysis = timed(
-            lambda: build_comparative_analysis_from_import(imported), 3)
+            lambda: build_comparative_analysis_from_import(imported), 3, f"{label} analysis")
         entry["members"] = len(analysis["members"])
         documents = comparative_csv_documents(analysis)
         entry["export_sha256"] = {
@@ -116,6 +128,8 @@ def worker(tree: Path, bundles: dict[str, str]) -> dict:
 
         cold, warm = [], []
         for _ in range(3):
+            if sum(cold) > BUDGET_SECONDS * 1000:
+                break
             loader = DatasetLoader(tree)
             gc.collect()
             started = time.perf_counter()
@@ -127,6 +141,7 @@ def worker(tree: Path, bundles: dict[str, str]) -> dict:
                 payload = loader.load(dataset_id)
                 warm.append((time.perf_counter() - started) * 1000)
         entry["loader_cold"], entry["loader_warm"] = summary(cold), summary(warm)
+        note(f"{label} loader cold={entry['loader_cold']['median_ms']:.0f} ms warm={entry['loader_warm']['median_ms']:.0f} ms")
 
         server = create_server(port=0, repo_root=tree)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -179,17 +194,18 @@ def main() -> int:
             command = [sys.executable, str(Path(__file__).resolve()), "--worker", str(tree)]
             for item in args.bundle:
                 command += ["--bundle", item]
+            note(f"measuring {label}: {tree}")
             done = subprocess.run(
-                command, capture_output=True, text=True, cwd=state,
+                command, stdout=subprocess.PIPE, text=True, cwd=state,
                 env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
         line = next((l for l in done.stdout.splitlines() if l.startswith("@@RESULT@@")), None)
         if line is None:
-            print(done.stderr[-3000:], file=sys.stderr)
             return 1
         report[label] = json.loads(line[len("@@RESULT@@"):])
         report[label]["commit"] = subprocess.run(
             ["git", "-C", str(tree), "rev-parse", "HEAD"], capture_output=True, text=True
         ).stdout.strip()
+        args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     return 0
 
