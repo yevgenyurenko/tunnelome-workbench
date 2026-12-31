@@ -666,7 +666,8 @@ class BundleAndExportTests(unittest.TestCase):
         bundle = self.make_bundle().resolve()
         listing = [bundle / "source_dataset.json", bundle / "SOURCE_DATASET.JSON"]
         (bundle / "SOURCE_DATASET.JSON").write_bytes((bundle / "source_dataset.json").read_bytes())
-        with patch.object(Path, "rglob", return_value=listing), \
+        with patch("tunnelome_core.physicochemistry_bundle.walk_entries",
+                   return_value=[(path, False) for path in listing]), \
                 self.assertRaisesRegex(PhysicochemistryError, "case-folded bundle path collision"):
             verify_source_bundle(bundle)
 
