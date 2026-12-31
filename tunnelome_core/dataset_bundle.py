@@ -28,6 +28,7 @@ import json
 import os
 import re
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Iterator
 from .verified_io import file_size, pins_reads, read_bytes, read_text, sha256_path
@@ -36,6 +37,7 @@ BUNDLE_SCHEMA_VERSION = "1.0"
 BUNDLE_INDEX_NAME = "bundle.json"
 BUNDLE_MANIFEST_NAME = "manifest.json"
 BUNDLE_SOURCES_DIR = "sources"
+_HASH_WORKERS = min(8, os.cpu_count() or 1)
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _UNSAFE_NAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
 _ABSOLUTE_PATH_RE = re.compile(r"^(?:[A-Za-z]:[\\/]|/|\\\\)")
@@ -145,16 +147,19 @@ def bundle_generation(bundle_dir: str | Path) -> str:
     if index_path.is_symlink() or not index_path.is_file():
         raise DatasetBundleError(f"not a dataset bundle: missing {BUNDLE_INDEX_NAME}")
     actual = _actual_files(root)
-    records = []
-    for relative, path in [(BUNDLE_INDEX_NAME, index_path), *sorted(actual.items())]:
+    def describe(item: tuple[str, Path]) -> list[Any]:
+        relative, path = item
         try:
-            digest = _sha256_stream(path)
-            size = path.stat().st_size
+            return [relative, path.stat().st_size, _sha256_stream(path)]
         except OSError as exc:
             raise DatasetBundleError(
                 f"dataset bundle file cannot be read: {relative}"
             ) from exc
-        records.append([relative, size, digest])
+
+    # Opening many small files dominates on Windows; hashing them concurrently
+    # changes neither the digests nor their order.
+    with ThreadPoolExecutor(max_workers=_HASH_WORKERS) as pool:
+        records = list(pool.map(describe, [(BUNDLE_INDEX_NAME, index_path), *sorted(actual.items())]))
     encoded = json.dumps(records, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
     return _sha256_bytes(encoded)
 
