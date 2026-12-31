@@ -56,7 +56,8 @@ strict core validation).
 `verify_bundle(bundle_dir)` (and `tunnelome-dataset-bundle verify`) checks:
 
 - the exact regular-file inventory matches `bundle.json` (only `bundle.json`
-  itself is excluded): extra unindexed files, missing files, symlinks, special
+  itself is excluded): extra unindexed files, missing files, symlinks, NTFS
+  junctions (including empty ones and a linked bundle root), special
   entries, non-portable paths and case-fold collisions reject;
 - every file listed in `bundle.json` exists, stays inside the bundle directory,
   matches its SHA256 and size;
@@ -136,6 +137,12 @@ reads the files again.
   separate channel.
 - A process running as the same user can modify the application itself; that is
   outside this model.
+- Link checks are made on paths before they are used. An entry swapped for a
+  link between a check and a later read is not detected by the link check; file
+  content is still compared with its pinned SHA256.
+- Only symlinks and junctions are rejected. Other reparse-point types (for
+  example cloud-file placeholders) are read like ordinary entries, and folders
+  above the bundle root may be links.
 - Verification establishes file integrity, not scientific correctness.
   `curated_attested` associations remain attested, not independently verified.
 

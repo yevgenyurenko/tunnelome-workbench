@@ -2,6 +2,16 @@
 
 All notable changes to Tunnelome Workbench are documented in this file.
 
+## Unreleased — audit follow-up (Task 19B-F)
+
+- Bundle roots and entries that are NTFS junctions are rejected like symlinks and
+  never traversed. A linked folder in the datasets directory is no longer listed.
+- Shutdown requires exactly one token header; rejected request bodies are
+  drained; the local request helper refuses a caller-supplied `Host`.
+- A failing Win32 message loop is reported. The folder chooser reports an
+  incompatible COM apartment and raises only its own dialog.
+- Launcher tests use temporary application state automatically.
+
 ## Unreleased — external review remediation (Task 19A)
 
 - Verification reuse is keyed on full content hashes instead of file times, and
