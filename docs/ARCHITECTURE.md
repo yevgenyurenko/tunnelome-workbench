@@ -1,4 +1,4 @@
-# Architecture — Tunnelome Workbench (`v0.1.0-beta.5`)
+# Architecture — Tunnelome Workbench (`v0.1.0-beta.6`)
 
 ## Design Principles
 

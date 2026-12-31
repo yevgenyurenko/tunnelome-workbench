@@ -3,7 +3,7 @@
 ; Per-user installation without administrator privileges.
 
 #ifndef AppVersion
-  #define AppVersion "0.1.0-beta.5"
+  #define AppVersion "0.1.0-beta.6"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\..\build\windows_stage"
@@ -12,7 +12,7 @@
   #define OutputDir "..\..\dist"
 #endif
 #ifndef OutputBaseFilename
-  #define OutputBaseFilename "Tunnelome_Workbench_0.1.0-beta.5_Setup"
+  #define OutputBaseFilename "Tunnelome_Workbench_0.1.0-beta.6_Setup"
 #endif
 #ifndef IconFile
   #define IconFile "..\assets\tunnelome.ico"
@@ -23,7 +23,7 @@ AppId={{8F54C7B2-6A1F-4B9E-9D4A-3B7E8C2F1A03}
 AppName=Tunnelome Workbench
 AppVersion={#AppVersion}
 AppVerName=Tunnelome Workbench {#AppVersion}
-AppPublisher=Tunnelome Project (Private Beta)
+AppPublisher=Tunnelome Project (Beta Preview)
 DefaultDirName={autopf}\Tunnelome Workbench
 DefaultGroupName=Tunnelome Workbench
 DisableProgramGroupPage=yes

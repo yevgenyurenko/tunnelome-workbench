@@ -71,8 +71,8 @@ from .transform import (
     transformation_invariants,
 )
 
-__version__ = "0.1.0a1"
-RELEASE_TAG = "v0.1.0-alpha.1"
+__version__ = "0.1.0b6"
+RELEASE_TAG = "v0.1.0-beta.6"
 
 __all__ = [
     "BIOLOGICAL_EQUIVALENCE_STATEMENT",

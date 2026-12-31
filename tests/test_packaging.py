@@ -32,20 +32,20 @@ class PackagingMetadataTests(unittest.TestCase):
         import tunnelome_gui
 
         pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-        self.assertEqual(pyproject["project"]["version"], "0.1.0b5")
-        self.assertEqual(tunnelome_gui.__version__, "0.1.0b5")
-        self.assertEqual(tunnelome_gui.__release_version__, "0.1.0-beta.5")
-        self.assertEqual(BUILD.PEP440_VERSION, "0.1.0b5")
-        self.assertEqual(BUILD.VERSION, "0.1.0-beta.5")
+        self.assertEqual(pyproject["project"]["version"], "0.1.0b6")
+        self.assertEqual(tunnelome_gui.__version__, "0.1.0b6")
+        self.assertEqual(tunnelome_gui.__release_version__, "0.1.0-beta.6")
+        self.assertEqual(BUILD.PEP440_VERSION, "0.1.0b6")
+        self.assertEqual(BUILD.VERSION, "0.1.0-beta.6")
         sys.path.insert(0, str(REPO_ROOT / "packaging"))
         try:
             deb_build = load_module("build_linux_deb_14ar", REPO_ROOT / "packaging" / "build_linux_deb.py")
         finally:
             sys.path.pop(0)
-        self.assertEqual(deb_build._deb_version(BUILD.VERSION), "0.1.0~beta5-1")
+        self.assertEqual(deb_build._deb_version(BUILD.VERSION), "0.1.0~beta6-1")
         inno = (REPO_ROOT / "packaging" / "windows" / "tunnelome_workbench.iss").read_text(encoding="utf-8")
-        self.assertIn('#define AppVersion "0.1.0-beta.5"', inno)
-        self.assertIn('#define OutputBaseFilename "Tunnelome_Workbench_0.1.0-beta.5_Setup"', inno)
+        self.assertIn('#define AppVersion "0.1.0-beta.6"', inno)
+        self.assertIn('#define OutputBaseFilename "Tunnelome_Workbench_0.1.0-beta.6_Setup"', inno)
         self.assertIn("tunnelome_gui*", pyproject["tool"]["setuptools"]["packages"]["find"]["include"])
         changelog = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
         self.assertIn("## [v0.1.0-alpha.3]", changelog)

@@ -17,7 +17,7 @@ Nothing below has been run on Windows.
     git status --short      # must be empty
 Add `--iscc "C:\...\ISCC.exe"` if the compiler is not found.
 
-Expected output: C:\tw-out\Tunnelome_Workbench_0.1.0-beta.5_Setup.exe (unsigned) and its .sha256.
+Expected output: C:\tw-out\Tunnelome_Workbench_0.1.0-beta.6_Setup.exe (unsigned) and its .sha256.
 
 ## Verify the payload equals the delivered DEB
     python packaging\verify_payload.py C:\tw-out\windows_stage ..\14AP_Payload_Manifest.json

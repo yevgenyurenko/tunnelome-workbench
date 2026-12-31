@@ -26,12 +26,12 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
-VERSION = "0.1.0-beta.5"
-PEP440_VERSION = "0.1.0b5"
-RELEASE_DATE = "2026-12-25"
+VERSION = "0.1.0-beta.6"
+PEP440_VERSION = "0.1.0b6"
+RELEASE_DATE = "2026-12-31"
 PACKAGE_NAME = f"Tunnelome_Workbench_v{VERSION}"
 ARCHIVE_NAME = f"{PACKAGE_NAME}_Demonstrator.zip"
-ZIP_TIMESTAMP = (2026, 12, 25, 0, 0, 0)
+ZIP_TIMESTAMP = (2026, 12, 31, 0, 0, 0)
 
 ROOT_FILES = (
     "README.md",
@@ -224,7 +224,7 @@ def stage_package(output_dir: Path, runtime_archive: Path) -> tuple[Path, int]:
         "version": VERSION,
         "pep440_version": PEP440_VERSION,
         "release_date": RELEASE_DATE,
-        "repository": "https://github.com/yevgenyurenko/tunnelome-workbench (PRIVATE)",
+        "repository": "https://github.com/yevgenyurenko/tunnelome-workbench (Public Beta Preview; no general open-source license)",
         "supported_platforms": [
             "Windows 10/11 x64 - Start_Tunnelome_Workbench.bat (bundled Python 3.11.7 embeddable runtime)",
             "Linux x86_64 - start_tunnelome_workbench.sh (system Python >= 3.11, standard library only)",

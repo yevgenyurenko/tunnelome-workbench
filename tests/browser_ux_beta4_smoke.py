@@ -50,7 +50,7 @@ def main() -> int:
         page.wait_for_function(READY, timeout=60000)
         page.wait_for_timeout(700)
         s = page.evaluate(STATE)
-        check("version badge v0.1.0-beta.5", s["badge"] == "v0.1.0-beta.5")
+        check("version badge v0.1.0-beta.6", s["badge"] == "v0.1.0-beta.6")
         check("selector lists synthetic + 5 demos + cyp3a4", s["options"] == 7)
         check("compact heatmap >= 250 px with Å colourbar and valid axes",
               s["heatH"] >= 250 and s["heatSvg"] and s["cbar"] and "Å" in s["cbtitle"] and s["axesOk"] and s["degraded"] is None)

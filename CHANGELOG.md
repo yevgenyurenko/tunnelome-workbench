@@ -2,7 +2,17 @@
 
 All notable changes to Tunnelome Workbench are documented in this file.
 
-## Unreleased — audit follow-up (Task 19B-F)
+## [v0.1.0-beta.6] - 2026-12-31 (Release Candidate)
+
+Tasks 19A, 19B-F, 19B-V, and 19C: external-review technical remediation and Windows beta.6 candidate.
+Version: display/Windows `0.1.0-beta.6`, PEP 440 `0.1.0b6`, Debian `0.1.0~beta6-1`.
+
+### Upgrade notice (from v0.1.0-beta.5)
+- **Close any running `v0.1.0-beta.5` Workbench window manually before upgrading to `v0.1.0-beta.6`.**
+  The hardened header-only `--stop` token protocol intentionally does not fall back to the legacy
+  URL query token used by `beta.5`.
+
+### Audit follow-up (Task 19B-F)
 
 - Bundle roots and entries that are NTFS junctions are rejected like symlinks and
   never traversed. A linked folder in the datasets directory is no longer listed.
@@ -12,7 +22,7 @@ All notable changes to Tunnelome Workbench are documented in this file.
   incompatible COM apartment and raises only its own dialog.
 - Launcher tests use temporary application state automatically.
 
-## Unreleased — external review remediation (Task 19A)
+### External review remediation (Task 19A)
 
 - Verification reuse is keyed on full content hashes instead of file times, and
   parsers read the same bytes that were hashed. Fixes silent acceptance of a
