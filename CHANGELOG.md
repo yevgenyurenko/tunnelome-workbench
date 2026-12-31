@@ -2,6 +2,21 @@
 
 All notable changes to Tunnelome Workbench are documented in this file.
 
+## Unreleased — external review remediation (Task 19A)
+
+- Verification reuse is keyed on full content hashes instead of file times, and
+  parsers read the same bytes that were hashed. Fixes silent acceptance of a
+  same-size rewrite with restored mtime on Windows.
+- Local launcher requests bypass proxies and redirects. The shutdown token is sent
+  in the `X-Tunnelome-Stop-Token` header, never in the URL. A Workbench started by
+  an earlier build cannot be stopped by the new `--stop`; close its window.
+- Win32 declarations, window-class cleanup, and a connection reset on rejected
+  POST requests fixed.
+- Faster vertex coverage with bit-identical results.
+- Windows CI added; platform-dependent tests corrected.
+- Documentation now describes the repository as a public preview without a
+  general open-source license.
+
 ## [v0.1.0-beta.5] - 2026-12-26
 
 Task 14A-P-UPGRADE: fix the ordinary-user upgrade workflow.

@@ -1,9 +1,10 @@
 Tunnelome Workbench — Third-Party Notices
 =========================================
 
-Tunnelome Workbench itself is a private scientific preview with no public licence
-selected yet. All rights remain reserved pending explicit owner licensing and
-distribution authorization.
+Tunnelome Workbench is a Public Beta Preview. Its source code is publicly
+accessible, but no general open-source license has yet been granted for it: all
+rights remain reserved by the owner. The third-party components below keep their
+own licences.
 
 Bundled / Redistributed Third-Party Components
 ----------------------------------------------

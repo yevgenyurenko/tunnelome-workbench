@@ -4,13 +4,13 @@
 
 ![Version](https://img.shields.io/badge/release-v0.1.0--beta.5-0f766e)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-1e3a5f)
-![Visibility](https://img.shields.io/badge/access-Private%20Internal%20Preview-475569)
+![Access](https://img.shields.io/badge/access-Public%20Beta%20Preview-475569)
 ![Runtime](https://img.shields.io/badge/runtime-Local%20Offline%20%C2%B7%20Python%203.11%2B%20stdlib-334155)
 ![Schema](https://img.shields.io/badge/comparative%20schema-1.1-0f766e)
 
 **Tunnelome Workbench** is a standalone scientific desktop application and standard-library Python suite designed for structural biologists, computational chemists, and molecular modelling researchers who need to compare protein tunnels across aligned structural ensembles with strict coordinate-frame provenance and reproducible exports. It combines interactive 3D molecular visualization (**Mol\***), synchronized comparative analytics (**Plotly**), original-value **MOLE** physicochemistry inspection, SHA256-pinned dataset verification, and deterministic JSON/CSV output — operating entirely locally and offline on `127.0.0.1` without uploading data.
 
-> **Current Pre-Release:** **[Tunnelome Workbench `v0.1.0-beta.5` — Internal Scientific Preview](https://github.com/yevgenyurenko/tunnelome-workbench/releases/tag/v0.1.0-beta.5)** (Windows x64 per-user installer; no Ubuntu `beta.5` package exists). This is a private repository with no public license selected; distribution to external collaborators requires separate owner authorization.
+> **Current Pre-Release:** **[Tunnelome Workbench `v0.1.0-beta.5` — Public Beta Preview](https://github.com/yevgenyurenko/tunnelome-workbench/releases/tag/v0.1.0-beta.5)** (Windows x64 per-user installer; no Ubuntu `beta.5` package exists). The source code is publicly accessible, but no general open-source license has yet been granted (see [Licence](#licence-status)).
 
 ![Tunnelome Workbench v0.1.0-beta.5 full workspace showing aligned synthetic protein structures, nine colour-coded tunnel centerlines, sortable metrics table, radius profiles, and pairwise Hausdorff distance heatmap](docs/images/readme/hero-workbench.png)
 *Figure 1 — Tunnelome Workbench `v0.1.0-beta.5` (installed Windows application) displaying **SYNTHETIC Demo A – Tunnel geometry** (4 aligned synthetic structures, 9 independently verified tunnels, 202 profile points, 36 pairs). Synchronized views link the Explorer sidebar, Mol\* 3D molecular superposition, sortable Tunnel metrics table, Radius along centerline profile, pairwise symmetric vertex-Hausdorff distance matrix, and Deterministic Outputs panel. Synthetic demonstration data only; not experimentally derived biological structures.*
@@ -255,8 +255,8 @@ Tunnelome Workbench enforces **fail-closed scientific integrity** throughout imp
 
 ### Windows x64 Pre-Release Installer (Recommended)
 
-1. Download **`Tunnelome_Workbench_0.1.0-beta.5_Setup.exe`** (`14,851,231 bytes`) and its checksum sidecar from the private release:
-   **[v0.1.0-beta.5 — Internal Scientific Preview](https://github.com/yevgenyurenko/tunnelome-workbench/releases/tag/v0.1.0-beta.5)**
+1. Download **`Tunnelome_Workbench_0.1.0-beta.5_Setup.exe`** (`14,851,231 bytes`) and its checksum sidecar from the public pre-release:
+   **[v0.1.0-beta.5 — Public Beta Preview](https://github.com/yevgenyurenko/tunnelome-workbench/releases/tag/v0.1.0-beta.5)**
 2. Verify the installer SHA256 in PowerShell before running:
    ```powershell
    (Get-FileHash .\Tunnelome_Workbench_0.1.0-beta.5_Setup.exe -Algorithm SHA256).Hash.ToLower()
@@ -535,7 +535,7 @@ Exploratory future directions (not scheduled or committed for `beta.5`) include 
 
 No peer-reviewed software publication or DOI exists yet. If referencing this internal preview in notes or collaborative discussions, please cite the frozen version and commit:
 
-> Tunnelome Workbench `v0.1.0-beta.5` (commit `fba2bddbf574070c1bd5c82b08a51a8c1e8bc689`, Comparative Schema `1.1`, 2026). Private scientific preview repository: `https://github.com/yevgenyurenko/tunnelome-workbench`.
+> Tunnelome Workbench `v0.1.0-beta.5` (commit `fba2bddbf574070c1bd5c82b08a51a8c1e8bc689`, Comparative Schema `1.1`, 2026). Public Beta Preview repository: `https://github.com/yevgenyurenko/tunnelome-workbench`.
 
 ### Third-Party Software & Upstream Interoperability
 
@@ -547,6 +547,6 @@ Tunnelome Workbench bundles the following unmodified third-party components unde
 
 Tunnelome Workbench is designed for read-only interoperability with upstream outputs from **MOLE** (`2.5.24.6.8`), **OverProt**, and **MapSci**.
 
-### Repository Privacy & Licence
+### Licence status
 
-This repository is **PRIVATE**. **No public or open-source licence has been selected.** All rights remain reserved pending explicit owner licensing and distribution authorization. Nothing in this repository or its pre-release assets grants redistribution rights for the software or any external scientific datasets.
+This repository and its pre-release are publicly accessible as a **Public Beta Preview**. **No general open-source license has yet been granted** for Tunnelome Workbench: all rights remain reserved by the owner. Public visibility does not by itself grant permission to redistribute or reuse the software, and nothing here grants rights to any external scientific datasets. Third-party components keep their own licences, listed above and in `THIRD_PARTY_NOTICES.txt`.
