@@ -41,7 +41,16 @@ jobs:
       - name: Run self-contained unit and synthetic pipeline tests
         run: |
           export TUNNELOME_STATE_DIR="$RUNNER_TEMP/tunnelome_state"
-          python -m unittest discover -s tests -v
+          status=0
+          python -m unittest discover -s tests -v > "$RUNNER_TEMP/tests.log" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/tests.log"
+          # Failure summaries become annotations, readable without signing in.
+          if [ "$status" -ne 0 ]; then
+            awk '/^(ERROR|FAIL): test/{name=$0; next}
+                 name && /^[A-Za-z_.]*(Error|Exception|Failure)[A-Za-z]*:/{print "::error::" name " | " substr($0,1,300); name=""}' \
+              "$RUNNER_TEMP/tests.log" | head -10
+          fi
+          exit "$status"
 
       - name: Run launcher and packaging tests
         run: |
