@@ -242,6 +242,10 @@ def _local_request(
         or parsed.port is None
     ):
         raise ValueError("not a loopback Workbench URL")
+    for name in headers or {}:
+        text = name.decode("latin-1") if isinstance(name, bytes) else name
+        if text.strip().lower() == "host":
+            raise ValueError("the Host header is set from the validated loopback URL")
     connection = http.client.HTTPConnection("127.0.0.1", parsed.port, timeout=timeout)
     try:
         connection.request(
@@ -408,15 +412,19 @@ def _attach_shutdown_route(server: Any, stop_token: str, request_stop: callable)
                     try:
                         self._require_loopback_host()
                     except DatasetError as exc:
+                        self._discard_rejected_body()
                         self._json({"error": str(exc), "code": exc.code}, status=exc.status)
                         return
                 # The header is the only accepted carrier: a token in the URL would
                 # reach logs and proxies, and a web page cannot set this header
                 # cross-origin without a CORS preflight that is never granted.
-                supplied = self.headers.get(STOP_TOKEN_HEADER) or ""
+                # Exactly one: a repeated header is ambiguous, whatever its values.
+                values = self.headers.get_all(STOP_TOKEN_HEADER) or []
+                supplied = values[0] if len(values) == 1 else ""
                 if not supplied or not hmac.compare_digest(
                     supplied.encode("utf-8"), stop_token.encode("utf-8")
                 ):
+                    self._discard_rejected_body()
                     body = b'{"error":"invalid_shutdown_token"}\n'
                     self.send_response(403)
                     self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -439,6 +447,12 @@ def _attach_shutdown_route(server: Any, stop_token: str, request_stop: callable)
                 return
             self.send_response(404)
             self.end_headers()
+
+        def _discard_rejected_body(self) -> None:
+            # The application handler's bounded discard; simple handlers lack it.
+            discard = getattr(self, "_discard_unread_body", None)
+            if discard is not None:
+                discard()
 
         def log_message(self, message: str, *args: Any) -> None:
             # Avoid printing to None stderr under pythonw.exe and redact shutdown tokens.
