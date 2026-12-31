@@ -23,6 +23,7 @@ from tunnelome_core.dataset_bundle import (
     DatasetBundleError, bundle_generation, verify_bundle,
 )
 from tunnelome_core.ensemble import import_ensemble
+from tunnelome_core.fs_guard import is_link
 from tunnelome_core.physicochemistry_model import resolve_source, sha256_file
 from tunnelome_core.mmcif import MMcifStructureError, read_mmcif_atoms_text
 from tunnelome_core.verified_io import pins_reads, read_bytes, read_text
@@ -193,10 +194,10 @@ class DatasetLoader:
         if not demos_root.is_dir():
             return
         for demo_dir in sorted(demos_root.iterdir(), key=lambda path: path.name.lower()):
-            if not demo_dir.is_dir():
+            if is_link(demo_dir) or not demo_dir.is_dir():
                 continue
             for bundle_dir in sorted(demo_dir.iterdir(), key=lambda path: path.name.lower()):
-                if not bundle_dir.is_dir():
+                if is_link(bundle_dir) or not bundle_dir.is_dir():
                     continue
                 bundle_meta = bundle_dir / "bundle.json"
                 if not bundle_meta.is_file():
@@ -227,7 +228,8 @@ class DatasetLoader:
         if self.datasets_dir is None or not self.datasets_dir.is_dir():
             return
         for entry in sorted(self.datasets_dir.iterdir(), key=lambda path: path.name):
-            if not entry.is_dir() or not (entry / "bundle.json").is_file():
+            # A linked folder is not a bundle; resolving it below would hide that.
+            if is_link(entry) or not entry.is_dir() or not (entry / "bundle.json").is_file():
                 continue
             try:
                 meta = json.loads((entry / "bundle.json").read_text(encoding="utf-8"))

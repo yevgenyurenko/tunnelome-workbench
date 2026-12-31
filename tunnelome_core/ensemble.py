@@ -1357,7 +1357,11 @@ def import_ensemble(
             # Default public imports accept a valid bundle but never a lookalike
             # directory. This runs at most once, only when reuse is encountered.
             from .dataset_bundle import DatasetBundleError, verify_bundle
+            from .fs_guard import is_link
             try:
+                # resolve() would hide a linked bundle root from the verifier.
+                if is_link(path.parent):
+                    raise DatasetBundleError("dataset bundle root must not be a link")
                 verify_bundle(path.resolve().parent)
             except (DatasetBundleError, OSError, ValueError):
                 reuse_context_allowed = False

@@ -31,6 +31,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Iterator
+from .fs_guard import is_link, walk_entries
 from .verified_io import file_size, pins_reads, read_bytes, read_text, sha256_path
 
 BUNDLE_SCHEMA_VERSION = "1.0"
@@ -104,14 +105,21 @@ def _portable_relative_path(declared: str) -> PurePosixPath:
     return relative
 
 
+def _walk(root: Path) -> Iterator[tuple[Path, bool]]:
+    try:
+        yield from walk_entries(root)
+    except OSError as exc:
+        raise DatasetBundleError("dataset bundle directory cannot be listed") from exc
+
+
 def _actual_files(root: Path) -> dict[str, Path]:
     """Inventory regular payload files, excluding only bundle.json itself."""
     actual: dict[str, Path] = {}
     folded: set[str] = set()
-    for path in root.rglob("*"):
-        if path.is_symlink():
+    for path, linked in _walk(root):
+        if linked:
             raise DatasetBundleError(
-                f"bundle symlinks are forbidden: {path.relative_to(root).as_posix()}"
+                f"bundle symlinks are forbidden (junctions included): {path.relative_to(root).as_posix()}"
             )
         if not path.is_file():
             if not path.is_dir():
@@ -140,11 +148,12 @@ def bundle_generation(bundle_dir: str | Path) -> str:
     bytes that were verified; it is not by itself an integrity verdict.
     """
     candidate = Path(bundle_dir).expanduser()
-    if candidate.is_symlink():
-        raise DatasetBundleError("dataset bundle root must not be a symlink")
+    # Checked before resolve(), which would replace a link with its target.
+    if is_link(candidate):
+        raise DatasetBundleError("dataset bundle root must not be a symlink or junction")
     root = candidate.resolve()
     index_path = root / BUNDLE_INDEX_NAME
-    if index_path.is_symlink() or not index_path.is_file():
+    if is_link(index_path) or not index_path.is_file():
         raise DatasetBundleError(f"not a dataset bundle: missing {BUNDLE_INDEX_NAME}")
     actual = _actual_files(root)
     def describe(item: tuple[str, Path]) -> list[Any]:
@@ -576,11 +585,12 @@ def verify_bundle(bundle_dir: str | Path) -> dict[str, Any]:
     metadata summary safe to expose to the local GUI.
     """
     candidate = Path(bundle_dir).expanduser()
-    if candidate.is_symlink():
-        raise DatasetBundleError("dataset bundle root must not be a symlink")
+    # Checked before resolve(), which would replace a link with its target.
+    if is_link(candidate):
+        raise DatasetBundleError("dataset bundle root must not be a symlink or junction")
     root = candidate.resolve()
     index_path = root / BUNDLE_INDEX_NAME
-    if index_path.is_symlink() or not index_path.is_file():
+    if is_link(index_path) or not index_path.is_file():
         raise DatasetBundleError(
             f"not a dataset bundle: missing {BUNDLE_INDEX_NAME} in {root}"
         )
