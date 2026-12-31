@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
+from .verified_io import read_text
 
 _MISSING_VALUES = {".", "?"}
 
@@ -96,7 +97,7 @@ def parse_atom_site_loop(
     file_path = Path(path)
     label = context or str(file_path)
     try:
-        text = file_path.read_text(encoding="utf-8", errors="replace")
+        text = read_text(file_path, encoding="utf-8", errors="replace")
     except OSError as exc:
         raise MMcifStructureError(f"{label}: cannot read mmCIF file: {exc}") from exc
     return _parse_atom_site_lines(text.splitlines(), label)
@@ -107,7 +108,7 @@ def read_mmcif_entry_id(path: str | Path, context: str | None = None) -> str:
     file_path = Path(path)
     label = context or str(file_path)
     try:
-        lines = file_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        lines = read_text(file_path, encoding="utf-8", errors="replace").splitlines()
     except OSError as exc:
         raise MMcifStructureError(f"{label}: cannot read mmCIF file: {exc}") from exc
     data_name: str | None = None
@@ -140,7 +141,7 @@ def read_mmcif_atoms(
     file_path = Path(path)
     label = context or str(file_path)
     try:
-        text = file_path.read_text(encoding="utf-8", errors="replace")
+        text = read_text(file_path, encoding="utf-8", errors="replace")
     except OSError as exc:
         raise MMcifStructureError(f"{label}: cannot read mmCIF file: {exc}") from exc
     return read_mmcif_atoms_text(text, chain_id=chain_id, context=label)

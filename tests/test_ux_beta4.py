@@ -224,8 +224,8 @@ class FolderChooserAndGenuineRootApiTests(unittest.TestCase):
     def test_health_exposes_beta4_versions(self) -> None:
         status, payload = self.request("GET", "/api/health")
         self.assertEqual(status, 200)
-        self.assertEqual(payload["app_version"], "0.1.0b5")
-        self.assertEqual(payload["release_version"], "0.1.0-beta.5")
+        self.assertEqual(payload["app_version"], "0.1.0b6")
+        self.assertEqual(payload["release_version"], "0.1.0-beta.6")
         self.assertEqual(payload["app_version"], __version__)
         self.assertEqual(payload["release_version"], __release_version__)
 

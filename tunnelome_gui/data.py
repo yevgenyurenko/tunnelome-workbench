@@ -23,8 +23,10 @@ from tunnelome_core.dataset_bundle import (
     DatasetBundleError, bundle_generation, verify_bundle,
 )
 from tunnelome_core.ensemble import import_ensemble
+from tunnelome_core.fs_guard import is_link
 from tunnelome_core.physicochemistry_model import resolve_source, sha256_file
 from tunnelome_core.mmcif import MMcifStructureError, read_mmcif_atoms_text
+from tunnelome_core.verified_io import pins_reads, read_bytes, read_text
 from .physicochemistry import (
     PC_CACHE_TOTAL_BYTES, BoundedLRU, PhysicochemistryStore,
     PhysicochemistryStoreError,
@@ -192,10 +194,10 @@ class DatasetLoader:
         if not demos_root.is_dir():
             return
         for demo_dir in sorted(demos_root.iterdir(), key=lambda path: path.name.lower()):
-            if not demo_dir.is_dir():
+            if is_link(demo_dir) or not demo_dir.is_dir():
                 continue
             for bundle_dir in sorted(demo_dir.iterdir(), key=lambda path: path.name.lower()):
-                if not bundle_dir.is_dir():
+                if is_link(bundle_dir) or not bundle_dir.is_dir():
                     continue
                 bundle_meta = bundle_dir / "bundle.json"
                 if not bundle_meta.is_file():
@@ -226,7 +228,8 @@ class DatasetLoader:
         if self.datasets_dir is None or not self.datasets_dir.is_dir():
             return
         for entry in sorted(self.datasets_dir.iterdir(), key=lambda path: path.name):
-            if not entry.is_dir() or not (entry / "bundle.json").is_file():
+            # A linked folder is not a bundle; resolving it below would hide that.
+            if is_link(entry) or not entry.is_dir() or not (entry / "bundle.json").is_file():
                 continue
             try:
                 meta = json.loads((entry / "bundle.json").read_text(encoding="utf-8"))
@@ -403,7 +406,7 @@ class DatasetLoader:
     def _member_annotations(manifest_path: Path) -> dict[str, dict[str, Any]]:
         """Read optional display metadata (labels, MOLE subset chain) from a manifest."""
         try:
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest = json.loads(read_text(manifest_path))
         except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise DatasetError(
                 f"Validated manifest could not be re-read for display metadata: {exc}"
@@ -595,7 +598,19 @@ class DatasetLoader:
                     f"Prepared dataset bundle verification failed: {exc}",
                     status=422, code="invalid_dataset_bundle",
                 ) from exc
-            return Path(str(metadata["manifest_path"])).parent, metadata
+            manifest_path = Path(str(metadata["manifest_path"]))
+            # Pins the manifest bytes this operation will parse to the verified digest.
+            try:
+                current = sha256_file(manifest_path)
+            except OSError:
+                current = None
+            if current != metadata["manifest_sha256"]:
+                raise DatasetError(
+                    "Prepared dataset bundle verification failed: manifest.json changed "
+                    "after verification; retry after writes stop.",
+                    status=422, code="invalid_dataset_bundle",
+                )
+            return manifest_path.parent, metadata
         raise DatasetError(
             "Unknown dataset. Choose a bundled demonstration, open a prepared dataset bundle, "
             "or configure the genuine CYP3A4 dataset.",
@@ -605,7 +620,7 @@ class DatasetLoader:
     @staticmethod
     def _manifest(directory: Path) -> dict[str, Any]:
         try:
-            manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+            manifest = json.loads(read_text(directory / "manifest.json"))
         except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise DatasetError(f"Validated manifest could not be read: {exc}") from exc
         if not isinstance(manifest, dict):
@@ -653,6 +668,7 @@ class DatasetLoader:
             for reference in extension.get("crosscheck_sources", []):
                 resolve_source(reference, directory, f"{member.get('member_id')}.crosscheck")
 
+    @pins_reads
     def _physicochemistry_context(self, dataset_id: str) -> dict[str, Any]:
         directory, bundle_meta = self._dataset_location(dataset_id)
         manifest = self._manifest(directory)
@@ -677,6 +693,7 @@ class DatasetLoader:
             "imported": imported, "analysis": analysis, "bundle_verified": bundle_meta is not None,
         }
 
+    @pins_reads
     def load(
         self,
         dataset_id: str,
@@ -980,7 +997,7 @@ class DatasetLoader:
         path = (root / relative).resolve()
         if root not in path.parents or not path.is_file():
             raise DatasetError(f"Aligned structure for {member['tunnel_id']} is missing or outside the ensemble directory.")
-        encoded = path.read_bytes()
+        encoded = read_bytes(path)
         digest = hashlib.sha256(encoded).hexdigest()
         if digest != source["sha256"] or len(encoded) != source.get("size_bytes", len(encoded)):
             raise DatasetError(f"Aligned structure hash/size mismatch for {member['tunnel_id']}; reload the verified source package.")

@@ -5,6 +5,7 @@ import http.client
 import importlib.util
 import json
 import os
+import stat
 import tempfile
 import threading
 import unittest
@@ -12,6 +13,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scripts.build_release_package import normalize_staged_tree
+from tests._state_isolation import IsolatedStateTestCase
 from tunnelome_gui.server import create_server
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,7 +30,7 @@ LAUNCHER = load_local("desktop_launcher_14a", ROOT / "packaging" / "desktop_laun
 CORE_VALIDATOR = load_local("core_validator_14a", ROOT / "packaging" / "validate_bundled_core.py")
 
 
-class LauncherHardeningTests(unittest.TestCase):
+class LauncherHardeningTests(IsolatedStateTestCase):
     def test_token_state_is_private_and_second_launch_reuses_server(self):
         server = create_server(port=0, repo_root=ROOT)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -63,8 +65,9 @@ class LauncherHardeningTests(unittest.TestCase):
         port = server.server_address[1]
         try:
             connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-            connection.putrequest("POST", "/__desktop_shutdown?token=secret-14a", skip_host=True)
+            connection.putrequest("POST", "/__desktop_shutdown", skip_host=True)
             connection.putheader("Host", f"attacker.example:{port}")
+            connection.putheader("X-Tunnelome-Stop-Token", "secret-14a")
             connection.endheaders()
             response = connection.getresponse()
             response.read()
@@ -72,7 +75,7 @@ class LauncherHardeningTests(unittest.TestCase):
             self.assertFalse(stopped.is_set())
             connection.close()
             connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-            connection.request("POST", "/__desktop_shutdown?token=secret-14a")
+            connection.request("POST", "/__desktop_shutdown", headers={"X-Tunnelome-Stop-Token": "secret-14a"})
             response = connection.getresponse()
             response.read()
             self.assertEqual(response.status, 200)
@@ -98,9 +101,26 @@ class PackagingHygieneTests(unittest.TestCase):
             payload = stage / "payload.txt"
             payload.write_text("data\n", encoding="utf-8")
             payload.chmod(0o777)
-            normalize_staged_tree(stage)
-            self.assertEqual(launcher.stat().st_mode & 0o777, 0o755)
-            self.assertEqual(payload.stat().st_mode & 0o777, 0o644)
+            requested = {}
+            real_chmod = Path.chmod
+
+            def recording_chmod(path, mode, **kwargs):
+                requested[path.relative_to(stage).as_posix()] = mode
+                real_chmod(path, mode, **kwargs)
+
+            with patch.object(Path, "chmod", recording_chmod):
+                normalize_staged_tree(stage)
+            # The modes the packager asks for are checked on every platform.
+            self.assertEqual(requested["packaging/desktop_launcher.py"], 0o755)
+            self.assertEqual(requested["payload.txt"], 0o644)
+            self.assertEqual(requested["packaging"], 0o755)
+            if os.name == "posix":
+                self.assertEqual(launcher.stat().st_mode & 0o777, 0o755)
+                self.assertEqual(payload.stat().st_mode & 0o777, 0o644)
+            else:
+                # Windows keeps only the read-only bit; staged files stay writable.
+                self.assertTrue(launcher.stat().st_mode & stat.S_IWRITE)
+                self.assertTrue(payload.stat().st_mode & stat.S_IWRITE)
             bytecode = stage / "tunnelome_core" / "__pycache__" / "models.pyc"
             bytecode.parent.mkdir(parents=True)
             bytecode.write_bytes(b"generated")

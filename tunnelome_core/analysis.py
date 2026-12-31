@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from math import isfinite
+from itertools import repeat
+from math import dist, isfinite
 
 from .models import TunnelProfile
 
@@ -84,13 +85,14 @@ class EquivalenceResult:
 def _coverage(
     source: TunnelProfile, target: TunnelProfile, effective_tolerance: float
 ) -> tuple[float, int]:
+    # Same ``math.dist`` on the same coordinate tuples as
+    # ``ProfilePoint.euclidean_distance_to``, so results are bit-identical; the
+    # tuples are built once and ``map`` keeps the pair loop out of Python.
+    target_xyz = [(point.x, point.y, point.z) for point in target.points]
     max_nearest = 0.0
     uncovered = 0
-    for source_point in source.points:
-        nearest = min(
-            source_point.euclidean_distance_to(target_point)
-            for target_point in target.points
-        )
+    for point in source.points:
+        nearest = min(map(dist, repeat((point.x, point.y, point.z)), target_xyz))
         max_nearest = max(max_nearest, nearest)
         if nearest > effective_tolerance:
             uncovered += 1

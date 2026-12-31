@@ -2,6 +2,41 @@
 
 All notable changes to Tunnelome Workbench are documented in this file.
 
+## [v0.1.0-beta.6] - 2026-12-31 (Release Candidate)
+
+Tasks 19A, 19B-F, 19B-V, and 19C: external-review technical remediation and Windows beta.6 candidate.
+Version: display/Windows `0.1.0-beta.6`, PEP 440 `0.1.0b6`, Debian `0.1.0~beta6-1`.
+
+### Upgrade notice (from v0.1.0-beta.5)
+- **Close any running `v0.1.0-beta.5` Workbench window manually before upgrading to `v0.1.0-beta.6`.**
+  The hardened header-only `--stop` token protocol intentionally does not fall back to the legacy
+  URL query token used by `beta.5`.
+
+### Audit follow-up (Task 19B-F)
+
+- Bundle roots and entries that are NTFS junctions are rejected like symlinks and
+  never traversed. A linked folder in the datasets directory is no longer listed.
+- Shutdown requires exactly one token header; rejected request bodies are
+  drained; the local request helper refuses a caller-supplied `Host`.
+- A failing Win32 message loop is reported. The folder chooser reports an
+  incompatible COM apartment and raises only its own dialog.
+- Launcher tests use temporary application state automatically.
+
+### External review remediation (Task 19A)
+
+- Verification reuse is keyed on full content hashes instead of file times, and
+  parsers read the same bytes that were hashed. Fixes silent acceptance of a
+  same-size rewrite with restored mtime on Windows.
+- Local launcher requests bypass proxies and redirects. The shutdown token is sent
+  in the `X-Tunnelome-Stop-Token` header, never in the URL. A Workbench started by
+  an earlier build cannot be stopped by the new `--stop`; close its window.
+- Win32 declarations, window-class cleanup, and a connection reset on rejected
+  POST requests fixed.
+- Faster vertex coverage with bit-identical results.
+- Windows CI added; platform-dependent tests corrected.
+- Documentation now describes the repository as a public preview without a
+  general open-source license.
+
 ## [v0.1.0-beta.5] - 2026-12-26
 
 Task 14A-P-UPGRADE: fix the ordinary-user upgrade workflow.

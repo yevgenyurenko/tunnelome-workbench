@@ -2,19 +2,29 @@ name: CI
 
 on:
   push:
-    branches: ["main"]
+    branches: ["main", "task/**"]
     tags: ["v*"]
   pull_request:
     branches: ["main"]
 
+permissions:
+  contents: read
+
 jobs:
   test:
-    name: Python ${{ matrix.python-version }}
-    runs-on: ubuntu-latest
+    name: Python ${{ matrix.python-version }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest, windows-latest]
         python-version: ["3.11", "3.12"]
+    defaults:
+      run:
+        shell: bash
+    env:
+      TUNNELOME_NO_DIALOGS: "1"
 
     steps:
       - name: Checkout repository
@@ -29,16 +39,37 @@ jobs:
         run: python -m pip install --no-build-isolation --no-deps -e . || python -m pip install -e .
 
       - name: Run self-contained unit and synthetic pipeline tests
-        run: python -m unittest discover -s tests -v
+        run: |
+          export TUNNELOME_STATE_DIR="$RUNNER_TEMP/tunnelome_state"
+          status=0
+          python -m unittest discover -s tests -v > "$RUNNER_TEMP/tests.log" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/tests.log"
+          echo "::notice::unit and pipeline tests: $(grep -E '^(Ran |OK|FAILED)' "$RUNNER_TEMP/tests.log" | tr -d '\r' | tail -2 | tr '\n' ' ')"
+          # Failure summaries become annotations, readable without signing in.
+          if [ "$status" -ne 0 ]; then
+            awk '/^(ERROR|FAIL): test/{name=$0; next}
+                 name && /^[A-Za-z_.]*(Error|Exception|Failure)[A-Za-z]*:/{print "::error::" name " | " substr($0,1,300); name=""}' \
+              "$RUNNER_TEMP/tests.log" | head -10
+          fi
+          exit "$status"
+
+      - name: Run launcher and packaging tests
+        run: |
+          export TUNNELOME_STATE_DIR="$RUNNER_TEMP/tunnelome_state"
+          status=0
+          python -m unittest discover -s packaging -p "test_*.py" -v > "$RUNNER_TEMP/packaging.log" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/packaging.log"
+          echo "::notice::launcher and packaging tests: $(grep -E '^(Ran |OK|FAILED)' "$RUNNER_TEMP/packaging.log" | tr -d '\r' | tail -2 | tr '\n' ' ')"
+          exit "$status"
 
       - name: Run reproducible synthetic ensemble and comparative CLI demo
         run: |
           python -m tunnelome_core.ensemble_cli \
             examples/synthetic_ensemble/manifest.json \
-            --output-dir /tmp/tunnelome_ci_ensemble
+            --output-dir "$RUNNER_TEMP/tunnelome_ci_ensemble"
           python -m tunnelome_core.comparative_cli \
             examples/synthetic_ensemble/manifest.json \
-            --output-dir /tmp/tunnelome_ci_comparative \
+            --output-dir "$RUNNER_TEMP/tunnelome_ci_comparative" \
             --absolute-tolerance 2.0 \
             --relative-tolerance 0.0
-          ls -la /tmp/tunnelome_ci_comparative
+          ls -la "$RUNNER_TEMP/tunnelome_ci_comparative"

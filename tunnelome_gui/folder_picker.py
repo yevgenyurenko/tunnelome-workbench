@@ -65,6 +65,38 @@ def pick_folder(purpose: str = "bundle") -> str | None:
 
 
 # --------------------------------------------------------------------------- Windows (COM)
+def _declare_dialog_search(user32) -> None:
+    import ctypes
+    from ctypes import wintypes
+
+    user32.FindWindowExW.restype = wintypes.HWND
+    user32.FindWindowExW.argtypes = [
+        wintypes.HWND, wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR,
+    ]
+    user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+
+
+def _find_own_dialog(user32, title: str, pid: int) -> int | None:
+    """Return the dialog with ``title`` that belongs to process ``pid``, if any.
+
+    Class and title alone can match another program's (or instance's) dialog.
+    """
+    import ctypes
+    from ctypes import wintypes
+
+    handle = None
+    for _ in range(1000):  # bounded even if windows are reordered while walking
+        handle = user32.FindWindowExW(None, handle, "#32770", title)
+        if not handle:
+            return None
+        owner = wintypes.DWORD()
+        # A zero thread id means the window has already been destroyed.
+        if user32.GetWindowThreadProcessId(handle, ctypes.byref(owner)) and owner.value == pid:
+            return handle
+    return None
+
+
 def _pick_windows(title: str, initial: str) -> str | None:
     import ctypes
     import uuid
@@ -98,6 +130,7 @@ def _pick_windows(title: str, initial: str) -> str | None:
     FOS_PATHMUSTEXIST = 0x800
     SIGDN_FILESYSPATH = 0x80058000
     ERROR_CANCELLED_HRESULT = 0x800704C7
+    RPC_E_CHANGED_MODE = 0x80010106
 
     ole32 = ctypes.WinDLL("ole32")
     shell32 = ctypes.WinDLL("shell32")
@@ -119,11 +152,14 @@ def _pick_windows(title: str, initial: str) -> str | None:
         import time
 
         user32 = ctypes.WinDLL("user32")
-        user32.FindWindowW.restype = wintypes.HWND
-        user32.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
+        _declare_dialog_search(user32)
+        user32.ShowWindow.restype = wintypes.BOOL
+        user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+        user32.SetForegroundWindow.restype = wintypes.BOOL
+        user32.SetForegroundWindow.argtypes = [wintypes.HWND]
         deadline = time.monotonic() + 4.0
         while time.monotonic() < deadline:
-            handle = user32.FindWindowW("#32770", window_title)
+            handle = _find_own_dialog(user32, window_title, os.getpid())
             if handle:
                 user32.ShowWindow(handle, 5)
                 user32.SetForegroundWindow(handle)
@@ -138,6 +174,9 @@ def _pick_windows(title: str, initial: str) -> str | None:
         ctypes.POINTER(_GUID), ctypes.POINTER(ctypes.c_void_p),
     ]
     ole32.CoTaskMemFree.argtypes = [ctypes.c_void_p]
+    ole32.CoTaskMemFree.restype = None
+    ole32.CoUninitialize.argtypes = []
+    ole32.CoUninitialize.restype = None
     shell32.SHCreateItemFromParsingName.restype = ctypes.c_long
     shell32.SHCreateItemFromParsingName.argtypes = [
         wintypes.LPCWSTR, ctypes.c_void_p, ctypes.POINTER(_GUID),
@@ -150,9 +189,18 @@ def _pick_windows(title: str, initial: str) -> str | None:
         init_result = ole32.CoInitializeEx(
             None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE
         )
-        initialized = init_result in (0, 1)  # S_OK / S_FALSE
-        if failed(init_result) and init_result != -2147221008:  # tolerate RPC_E_CHANGED_MODE
-            raise FolderPickerUnavailable(f"COM initialization failed (0x{init_result & 0xFFFFFFFF:08X}).")
+        initialized = init_result in (0, 1)  # S_OK / S_FALSE: balanced below
+        if failed(init_result):
+            # IFileDialog needs a single-threaded apartment, so a thread already
+            # in another one cannot host it.
+            code = init_result & 0xFFFFFFFF
+            reason = (
+                "This thread already uses an incompatible COM apartment"
+                if code == RPC_E_CHANGED_MODE else "COM initialization failed"
+            )
+            raise FolderPickerUnavailable(
+                f"{reason} (0x{code:08X}). Enter the folder path in the text field instead."
+            )
         hr = ole32.CoCreateInstance(
             ctypes.byref(CLSID_FILE_OPEN_DIALOG), None, CLSCTX_INPROC_SERVER,
             ctypes.byref(IID_IFILE_OPEN_DIALOG), ctypes.byref(dialog),
@@ -200,11 +248,12 @@ def _pick_windows(title: str, initial: str) -> str | None:
                 [ctypes.c_uint, ctypes.POINTER(ctypes.c_wchar_p)],
                 SIGDN_FILESYSPATH, ctypes.byref(name),
             )
-            if failed(hr) or not name.value:
+            if failed(hr) or not name:
                 return None
-            selected = name.value
-            ole32.CoTaskMemFree(ctypes.cast(name, ctypes.c_void_p))
-            return selected
+            try:
+                return name.value or None
+            finally:
+                ole32.CoTaskMemFree(ctypes.cast(name, ctypes.c_void_p))
         finally:
             release(result_item.value)
     finally:

@@ -9,11 +9,13 @@ from .dataset_bundle import (
     _copy_verified, _iter_pinned_sources, _preserve_origin_evidence,
     _safe_component, _slug,
 )
+from .fs_guard import is_link, walk_entries
 from .physicochemistry_model import (
     SOURCE_BUNDLE_SCHEMA_VERSION, PhysicochemistryError, canonical_json_bytes, load_json,
     require_keys, sha256_file, write_json,
 )
 from .physicochemistry_source import build_source_analysis
+from .verified_io import file_size, pins_reads, read_bytes
 
 _DATASET_NAME = "source_dataset.json"
 _ANALYSIS_NAME = "physicochemistry_source.json"
@@ -72,8 +74,10 @@ def _relative_source(root: Path, declared: str, context: str) -> Path:
     current = root
     for part in relative.parts:
         current = current / part
-        if current.is_symlink():
-            raise PhysicochemistryError(f"bundle symlinks are forbidden at {context}: {declared}")
+        if is_link(current):
+            raise PhysicochemistryError(
+                f"bundle symlinks are forbidden (junctions included) at {context}: {declared}"
+            )
     resolved = candidate.resolve()
     if root not in resolved.parents or not resolved.is_file():
         raise PhysicochemistryError(f"missing/escaping bundle source at {context}: {declared}")
@@ -83,9 +87,15 @@ def _relative_source(root: Path, declared: str, context: str) -> Path:
 def _actual_files(root: Path) -> dict[str, Path]:
     actual: dict[str, Path] = {}
     folded: set[str] = set()
-    for path in root.rglob("*"):
-        if path.is_symlink():
-            raise PhysicochemistryError(f"bundle symlinks are forbidden: {path.relative_to(root).as_posix()}")
+    try:
+        listing = list(walk_entries(root))
+    except OSError as exc:
+        raise PhysicochemistryError("bundle directory cannot be listed") from exc
+    for path, linked in listing:
+        if linked:
+            raise PhysicochemistryError(
+                f"bundle symlinks are forbidden (junctions included): {path.relative_to(root).as_posix()}"
+            )
         if not path.is_file():
             if not path.is_dir():
                 raise PhysicochemistryError(f"special bundle entries are forbidden: {path.name}")
@@ -178,13 +188,14 @@ def create_source_bundle(source_dataset_path: str | Path, output_dir: str | Path
             "counts": analysis["counts"]}
 
 
+@pins_reads
 def verify_source_bundle(bundle_dir: str | Path) -> dict[str, Any]:
     bundle_path = Path(bundle_dir)
-    if bundle_path.is_symlink():
-        raise PhysicochemistryError("source bundle root must not be a symlink")
+    if is_link(bundle_path):
+        raise PhysicochemistryError("source bundle root must not be a symlink or junction")
     root = bundle_path.resolve()
     index_path = root / _INDEX_NAME
-    if index_path.is_symlink() or not index_path.is_file():
+    if is_link(index_path) or not index_path.is_file():
         raise PhysicochemistryError("not a regular source bundle index: missing source_bundle.json")
     index = load_json(index_path)
     require_keys(index, _INDEX_KEYS, "source_bundle")
@@ -235,7 +246,7 @@ def verify_source_bundle(bundle_dir: str | Path) -> dict[str, Any]:
         resolved = _relative_source(root, relative, "bundle index")
         if sha256_file(resolved) != entry["sha256"]:
             raise PhysicochemistryError(f"bundle file hash mismatch: {relative}")
-        if resolved.stat().st_size != entry["size_bytes"]:
+        if file_size(resolved) != entry["size_bytes"]:
             raise PhysicochemistryError(f"bundle file size mismatch: {relative}")
     if _DATASET_NAME not in entries or _ANALYSIS_NAME not in entries:
         raise PhysicochemistryError("source bundle must index dataset and analysis")
@@ -272,7 +283,7 @@ def verify_source_bundle(bundle_dir: str | Path) -> dict[str, Any]:
             raise PhysicochemistryError(f"pinned source hash mismatch at {pointer}")
     analysis = build_source_analysis(dataset_path, allow_content_addressed_reuse=True)
     analysis_path = root / _ANALYSIS_NAME
-    if canonical_json_bytes(analysis) != analysis_path.read_bytes():
+    if canonical_json_bytes(analysis) != read_bytes(analysis_path):
         raise PhysicochemistryError("bundled analysis is stale or inconsistent with validated sources")
     if verification != {"status": "pass", "counts": analysis["counts"]}:
         raise PhysicochemistryError("source bundle verification counts differ from validated analysis")

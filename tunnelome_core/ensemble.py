@@ -28,6 +28,7 @@ from .transform import (
     read_overprot_rotation_json,
     transformation_invariants,
 )
+from .verified_io import file_size, open_text, pins_reads, read_text, sha256_path
 
 SCHEMA_VERSION = "1.1"
 REFERENCE_PREFIX = "overprot-mapsci-sha256:"
@@ -97,11 +98,7 @@ class _VerifiedSource:
 
 
 def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for block in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
+    return sha256_path(path)
 
 
 def _required_string(mapping: dict[str, Any], key: str, context: str) -> str:
@@ -137,14 +134,14 @@ def _verify_source(
         "path": declared_path,
         "origin_path": origin,
         "sha256": actual_hash,
-        "size_bytes": resolved.stat().st_size,
+        "size_bytes": file_size(resolved),
     }
     return _VerifiedSource(resolved, provenance)
 
 
 def _read_json(path: Path, context: str) -> dict[str, Any]:
     try:
-        with path.open("r", encoding="utf-8") as handle:
+        with open_text(path) as handle:
             payload = json.load(handle)
     except (OSError, json.JSONDecodeError) as exc:
         raise ValueError(f"{context}: cannot read JSON: {exc}") from exc
@@ -205,7 +202,7 @@ def _prepare_alignment(manifest: dict[str, Any], base: Path) -> dict[str, Any]:
         )
     consensus_block = _required_string(alignment, "consensus_data_block", "alignment")
     texts = {
-        key: sources[key].path.read_text(encoding="utf-8-sig") for key in source_keys
+        key: read_text(sources[key].path, encoding="utf-8-sig") for key in source_keys
     }
     first_consensus_line = next(
         (line.strip() for line in texts["consensus"].splitlines() if line.strip()), ""
@@ -266,7 +263,7 @@ def _pdb_atoms(
 ) -> dict[tuple[Any, ...], tuple[float, float, float]]:
     atoms: dict[tuple[Any, ...], tuple[float, float, float]] = {}
     model = 0
-    with path.open("r", encoding="utf-8") as handle:
+    with open_text(path) as handle:
         for line_number, line in enumerate(handle, start=1):
             if line.startswith("MODEL "):
                 try:
@@ -331,7 +328,7 @@ def _structure_atoms(
 def _verify_structure_identity(
     source: _VerifiedSource, pdb_id: str, chain_id: str, required_text: str | None
 ) -> dict[str, Any]:
-    text = source.path.read_text(encoding="utf-8")
+    text = read_text(source.path)
     is_mmcif = source.path.suffix.lower() in MMCIF_STRUCTURE_SUFFIXES
     if is_mmcif:
         entry_id = read_mmcif_entry_id(source.path, "structure")
@@ -448,7 +445,7 @@ def _verify_mole_tunnel(source: _VerifiedSource, tunnel_id: str) -> dict[str, An
             f"got {source.path.name}"
         )
     count = 0
-    with source.path.open("r", encoding="utf-8") as handle:
+    with open_text(source.path) as handle:
         for line_number, line in enumerate(handle, start=1):
             if not line.startswith("HETATM"):
                 continue
@@ -520,7 +517,7 @@ def _verify_mole_run_association(
     context: str,
 ) -> dict[str, Any]:
     """Bind a MOLE profile payload to its declared structure via genuine run output."""
-    parsed = _parse_mole_run_evidence(source.path.read_text(encoding="utf-8"), context)
+    parsed = _parse_mole_run_evidence(read_text(source.path), context)
     declared = pdb_id.upper()
     if parsed["structure_ids"] != [declared]:
         raise ValueError(
@@ -1248,6 +1245,7 @@ def write_rejection_report(report: dict[str, Any], output_dir: str | Path) -> No
     _write_json(destination / "qc_report.json", report)
 
 
+@pins_reads
 def import_ensemble(
     manifest_path: str | Path,
     *,
@@ -1359,7 +1357,11 @@ def import_ensemble(
             # Default public imports accept a valid bundle but never a lookalike
             # directory. This runs at most once, only when reuse is encountered.
             from .dataset_bundle import DatasetBundleError, verify_bundle
+            from .fs_guard import is_link
             try:
+                # resolve() would hide a linked bundle root from the verifier.
+                if is_link(path.parent):
+                    raise DatasetBundleError("dataset bundle root must not be a link")
                 verify_bundle(path.resolve().parent)
             except (DatasetBundleError, OSError, ValueError):
                 reuse_context_allowed = False

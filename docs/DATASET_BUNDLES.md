@@ -56,7 +56,8 @@ strict core validation).
 `verify_bundle(bundle_dir)` (and `tunnelome-dataset-bundle verify`) checks:
 
 - the exact regular-file inventory matches `bundle.json` (only `bundle.json`
-  itself is excluded): extra unindexed files, missing files, symlinks, special
+  itself is excluded): extra unindexed files, missing files, symlinks, NTFS
+  junctions (including empty ones and a linked bundle root), special
   entries, non-portable paths and case-fold collisions reject;
 - every file listed in `bundle.json` exists, stays inside the bundle directory,
   matches its SHA256 and size;
@@ -110,3 +111,38 @@ flag). The same `datasets_dir` argument is available on
 - Dataset-level provenance: bundle id, manifest SHA256, file count, preparation
   selection counts, dataset-wide inventory scope, selection-specific atom
   tolerance basis + selection digest, and strict import validation status.
+
+## Verification trust model
+
+**What is checked.** Before a bundle is used, every file is checked against the
+SHA256 recorded in `bundle.json`, and every source pinned in `manifest.json`
+against its own SHA256.
+
+**Reuse.** A successful verification is reused only while a content generation
+token is unchanged. The token is computed on every access from the full SHA256,
+size and relative path of every file. Modification time, change time, inode
+identity and sampled content are not used: on NTFS `st_ctime_ns` is the creation
+time, so a same-size rewrite with a restored modification time leaves stat
+metadata unchanged. The cost is one read of the whole bundle per access.
+
+**Verified bytes are parsed bytes.** Within one operation each input file is read
+once; the bytes that are hashed are the bytes that are parsed. A later operation
+reads the files again.
+
+**Limits.**
+
+- `bundle.json` is not signed or pinned from outside. Anyone who can write the
+  folder can change files and rewrite the index and manifest consistently; such a
+  bundle verifies. Compare `manifest_sha256` with the value you received through a
+  separate channel.
+- A process running as the same user can modify the application itself; that is
+  outside this model.
+- Link checks are made on paths before they are used. An entry swapped for a
+  link between a check and a later read is not detected by the link check; file
+  content is still compared with its pinned SHA256.
+- Only symlinks and junctions are rejected. Other reparse-point types (for
+  example cloud-file placeholders) are read like ordinary entries, and folders
+  above the bundle root may be links.
+- Verification establishes file integrity, not scientific correctness.
+  `curated_attested` associations remain attested, not independently verified.
+

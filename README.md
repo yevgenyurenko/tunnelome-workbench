@@ -2,15 +2,15 @@
 
 **Interactive exploration, comparative geometry, and original-value physicochemical inspection of protein tunnel ensembles across structurally aligned conformations.**
 
-![Version](https://img.shields.io/badge/release-v0.1.0--beta.5-0f766e)
+![Version](https://img.shields.io/badge/candidate-v0.1.0--beta.6-0f766e)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-1e3a5f)
-![Visibility](https://img.shields.io/badge/access-Private%20Internal%20Preview-475569)
+![Access](https://img.shields.io/badge/access-Public%20Beta%20Preview-475569)
 ![Runtime](https://img.shields.io/badge/runtime-Local%20Offline%20%C2%B7%20Python%203.11%2B%20stdlib-334155)
 ![Schema](https://img.shields.io/badge/comparative%20schema-1.1-0f766e)
 
 **Tunnelome Workbench** is a standalone scientific desktop application and standard-library Python suite designed for structural biologists, computational chemists, and molecular modelling researchers who need to compare protein tunnels across aligned structural ensembles with strict coordinate-frame provenance and reproducible exports. It combines interactive 3D molecular visualization (**Mol\***), synchronized comparative analytics (**Plotly**), original-value **MOLE** physicochemistry inspection, SHA256-pinned dataset verification, and deterministic JSON/CSV output — operating entirely locally and offline on `127.0.0.1` without uploading data.
 
-> **Current Pre-Release:** **[Tunnelome Workbench `v0.1.0-beta.5` — Internal Scientific Preview](https://github.com/yevgenyurenko/tunnelome-workbench/releases/tag/v0.1.0-beta.5)** (Windows x64 per-user installer; no Ubuntu `beta.5` package exists). This is a private repository with no public license selected; distribution to external collaborators requires separate owner authorization.
+> **Current Candidate:** **Tunnelome Workbench `v0.1.0-beta.6` (Release Candidate — not yet publicly released).** Last published public pre-release: **[`v0.1.0-beta.5`](https://github.com/yevgenyurenko/tunnelome-workbench/releases/tag/v0.1.0-beta.5)** (Windows x64 per-user installer; no Ubuntu `beta.5`/`beta.6` package exists). The source code is publicly accessible, but no general open-source license has yet been granted (see [Licence](#licence-status)).
 
 ![Tunnelome Workbench v0.1.0-beta.5 full workspace showing aligned synthetic protein structures, nine colour-coded tunnel centerlines, sortable metrics table, radius profiles, and pairwise Hausdorff distance heatmap](docs/images/readme/hero-workbench.png)
 *Figure 1 — Tunnelome Workbench `v0.1.0-beta.5` (installed Windows application) displaying **SYNTHETIC Demo A – Tunnel geometry** (4 aligned synthetic structures, 9 independently verified tunnels, 202 profile points, 36 pairs). Synchronized views link the Explorer sidebar, Mol\* 3D molecular superposition, sortable Tunnel metrics table, Radius along centerline profile, pairwise symmetric vertex-Hausdorff distance matrix, and Deterministic Outputs panel. Synthetic demonstration data only; not experimentally derived biological structures.*
@@ -79,7 +79,7 @@ Tunnelome Workbench **does not** execute MOLE, OverProt, or CAVER, detect tunnel
 
 ## Key Features
 
-| Area | Implemented Capabilities (`v0.1.0-beta.5`) |
+| Area | Implemented Capabilities (`v0.1.0-beta.6` candidate) |
 | --- | --- |
 | **3D Molecular Visualization** | Interactive offline Mol\* (`4.18.0`) viewer; deduplicated lazy loading of aligned **PDB and mmCIF** protein structures; colour-coded tunnel centerlines and bottleneck markers; enforced shared-frame superposition (`LOCKED`); direct 3D picking synchronized with tables and plots; `Reset camera` fitted scene snapshots and `Focus selected`. |
 | **Ensemble Explorer & Filtering** | Multi-structure ensemble browser with unambiguous identifiers (`PDB·Chain·Domain·Tunnel`); live search across structure, chain, domain, tunnel, association, and QC; filters by structure, association status (`Verified` / `Attested`), QC (`Pass` / `Warnings`), and attested external classification labels; per-tunnel eye toggles plus `Hide all`, `Show filtered`, and `Hide filtered`. |
@@ -255,8 +255,8 @@ Tunnelome Workbench enforces **fail-closed scientific integrity** throughout imp
 
 ### Windows x64 Pre-Release Installer (Recommended)
 
-1. Download **`Tunnelome_Workbench_0.1.0-beta.5_Setup.exe`** (`14,851,231 bytes`) and its checksum sidecar from the private release:
-   **[v0.1.0-beta.5 — Internal Scientific Preview](https://github.com/yevgenyurenko/tunnelome-workbench/releases/tag/v0.1.0-beta.5)**
+1. Download **`Tunnelome_Workbench_0.1.0-beta.5_Setup.exe`** (`14,851,231 bytes`) and its checksum sidecar from the public pre-release:
+   **[v0.1.0-beta.5 — Public Beta Preview](https://github.com/yevgenyurenko/tunnelome-workbench/releases/tag/v0.1.0-beta.5)**
 2. Verify the installer SHA256 in PowerShell before running:
    ```powershell
    (Get-FileHash .\Tunnelome_Workbench_0.1.0-beta.5_Setup.exe -Algorithm SHA256).Hash.ToLower()
@@ -270,7 +270,7 @@ Tunnelome Workbench enforces **fail-closed scientific integrity** throughout imp
 4. Launch **Tunnelome Workbench** from the Start Menu or Desktop shortcut:
    - Starts a loopback-only local HTTP server on `http://127.0.0.1:8000/` (automatically picks an alternate free port if `8000` is occupied by another program) and opens your default browser.
    - A small native control window provides **Open in Browser** and **Stop & Exit** (clean authenticated loopback shutdown; tokens are redacted from request logs).
-   - **Version-aware upgrade behaviour:** launching `beta.5` while an older version (e.g., `beta.4`) is running cleanly shuts down the older server before starting `beta.5` so the browser never receives stale assets.
+   - **Upgrading from `v0.1.0-beta.5`:** manually close any running `beta.5` Workbench window before launching `v0.1.0-beta.6`. Because `beta.6` enforces header-only shutdown tokens (`X-Tunnelome-Stop-Token`) without legacy query-token fallback, `--stop` cannot shut down a legacy `beta.5` server.
 
 ### Platform Support & Tested Environments
 
@@ -284,7 +284,7 @@ Tunnelome Workbench enforces **fail-closed scientific integrity** throughout imp
 
 For a formatted 3-page printable guide, download **`Tunnelome_Workbench_0.1.0-beta.5_Quick_Start.pdf`** from the [v0.1.0-beta.5 release page](https://github.com/yevgenyurenko/tunnelome-workbench/releases/tag/v0.1.0-beta.5).
 
-1. **Launch:** Open **Tunnelome Workbench** from the Start Menu (or run `python -m tunnelome_gui` from source). Confirm the header badges read **Local only**, **Schema 1.1**, and **`v0.1.0-beta.5`**.
+1. **Launch:** Open **Tunnelome Workbench** from the Start Menu (or run `python -m tunnelome_gui` from source). Confirm the header badges read **Local only**, **Schema 1.1**, and **`v0.1.0-beta.6`**.
 2. **Select a bundled demonstration:** In the **Dataset** dropdown, select **`SYNTHETIC Demo A - Tunnel geometry`** and click **Load selected dataset**.
 3. **Explore 3D & synchronize selection:** Click any tunnel in the left **Explorer**, a row in **Tunnel metrics**, a trace in **Radius along centerline**, or a centerline directly inside the **Mol\*** 3D scene. Rotate/zoom the 3D scene, try **Focus selected**, and click **Reset camera** to return to the fitted view.
 4. **Inspect pairwise geometry:** Click the expand icon (`⤢`) on **Centerline distance**, click any off-diagonal cell to inspect the symmetric vertex-Hausdorff distance (`Å`) and tolerance coverage, then press `Esc`. Adjust **Absolute (Å)** in the sidebar and click **Apply tolerance** to see equivalence updates.
@@ -517,11 +517,11 @@ Every released binary, source snapshot, and exported dataset is cryptographicall
 
 ## Project Status, Roadmap and Feedback
 
-Tunnelome Workbench is currently at **`v0.1.0-beta.5` (Internal Scientific Preview)**.
+Tunnelome Workbench is currently preparing **`v0.1.0-beta.6` (Release Candidate, Public Beta Preview; not yet publicly released)**.
 
 Exploratory future directions (not scheduled or committed for `beta.5`) include aligned comparative physicochemistry statistics (pending separate scientific review), cross-platform Linux packaging parity, installer code signing, cold-load performance optimization for larger cohorts, and formal open-source or institutional licensing.
 
-**Reporting problems (invited preview users):** Please include the version badge shown in the top-right header (`v0.1.0-beta.5`), the active dataset name, exact reproduction steps, expected vs. observed behaviour, a screenshot if relevant, and the launcher log located at:
+**Reporting problems:** Please include the version badge shown in the top-right header (`v0.1.0-beta.6`), the active dataset name, exact reproduction steps, expected vs. observed behaviour, a screenshot if relevant, and the launcher log located at:
 
 ```text
 %LOCALAPPDATA%\TunnelomeWorkbench\logs\launcher.log
@@ -535,18 +535,18 @@ Exploratory future directions (not scheduled or committed for `beta.5`) include 
 
 No peer-reviewed software publication or DOI exists yet. If referencing this internal preview in notes or collaborative discussions, please cite the frozen version and commit:
 
-> Tunnelome Workbench `v0.1.0-beta.5` (commit `fba2bddbf574070c1bd5c82b08a51a8c1e8bc689`, Comparative Schema `1.1`, 2026). Private scientific preview repository: `https://github.com/yevgenyurenko/tunnelome-workbench`.
+> Tunnelome Workbench `v0.1.0-beta.5` (commit `fba2bddbf574070c1bd5c82b08a51a8c1e8bc689`, Comparative Schema `1.1`, 2026). Public Beta Preview repository: `https://github.com/yevgenyurenko/tunnelome-workbench`.
 
 ### Third-Party Software & Upstream Interoperability
 
-Tunnelome Workbench bundles the following unmodified third-party components under their respective licences (see `THIRD_PARTY_NOTICES.txt` in the release assets and vendored `LICENSE` files):
+Tunnelome Workbench bundles the following third-party components (with documented local CSP/import-path modifications noted below) under their respective licences (see `THIRD_PARTY_NOTICES.txt` in the release assets and vendored `LICENSE` files):
 
 - **Mol\* (`molstar`) `4.18.0`** — MIT License (`tunnelome_gui/static/vendor/molstar/LICENSE`; CSP compatibility patches documented in `tunnelome_gui/static/vendor/CSP_PATCHES.md`).
 - **Plotly.js (`plotly.js-dist-min`) `2.35.3`** — MIT License (`tunnelome_gui/static/vendor/plotly/LICENSE`).
-- **Python `3.11.7` Embeddable Runtime (Windows x64 installer)** — Python Software Foundation License Version 2.
+- **Python `3.11.7` Embeddable Runtime (Windows x64 installer)** — Python Software Foundation License Version 2 (`python311._pth` adds `..\..` so the bundled app imports; no other runtime file modified).
 
 Tunnelome Workbench is designed for read-only interoperability with upstream outputs from **MOLE** (`2.5.24.6.8`), **OverProt**, and **MapSci**.
 
-### Repository Privacy & Licence
+### Licence status
 
-This repository is **PRIVATE**. **No public or open-source licence has been selected.** All rights remain reserved pending explicit owner licensing and distribution authorization. Nothing in this repository or its pre-release assets grants redistribution rights for the software or any external scientific datasets.
+This repository and its pre-release are publicly accessible as a **Public Beta Preview**. **No general open-source license has yet been granted** for Tunnelome Workbench: all rights remain reserved by the owner. Public visibility does not by itself grant permission to redistribute or reuse the software, and nothing here grants rights to any external scientific datasets. Third-party components keep their own licences, listed above and in `THIRD_PARTY_NOTICES.txt`.

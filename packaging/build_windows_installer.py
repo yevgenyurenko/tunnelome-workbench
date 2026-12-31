@@ -51,32 +51,7 @@ def find_iscc(explicit: Path | None = None) -> Path:
 
 
 def write_third_party_notices(stage: Path) -> None:
-    notices = (
-        "Tunnelome Workbench — Third-Party Notices\n"
-        "=========================================\n\n"
-        "Tunnelome Workbench itself is a private beta source candidate with no public license selected.\n\n"
-        "Bundled third-party components:\n"
-        "1. Python 3.11.7 Embeddable Runtime (Windows x64) — unmodified\n"
-        "   License: Python Software Foundation License Version 2\n"
-        "   See: runtime\\python\\LICENSE.txt and runtime\\python\\RUNTIME_INFO.txt\n\n"
-        "2. Mol* (molstar) 4.18.0 — MIT License; locally modified for strict-CSP compatibility\n"
-        "   Upstream: molstar@4.18.0/build/viewer/molstar.js\n"
-        "   Original SHA256: 0dba8aea4c75a6816bdf900ba52e379e103715e9efe4e533cd9e8d304110a27d\n"
-        "   Patched  SHA256: 481b47968d5cfdb774127db4a1be5de61a3a4e06777adf9a2cdc5ae4e99c6916\n"
-        "   Every change (label -> closure/static-syntax replacements of runtime code generation;\n"
-        "   embedded WASM data: URI no longer fetched) is documented in\n"
-        "   tunnelome_gui\\static\\vendor\\CSP_PATCHES.md. No scientific behaviour is altered.\n"
-        "   See: tunnelome_gui\\static\\vendor\\molstar\\LICENSE\n\n"
-        "3. Plotly.js (plotly.js-dist-min) 2.35.3 — MIT License; locally modified for strict-CSP compatibility\n"
-        "   Upstream: plotly.js-dist-min@2.35.3/plotly.min.js\n"
-        "   Original SHA256: fc84e3cfa55d23d3654c562ea5deb3c274eb6972a6adf66941d1a821e34825e4\n"
-        "   Patched  SHA256: 0d9d1209e4ef68b603f7b036e42dbe15fe4b19f9512db7c875292fb931b2ed9b\n"
-        "   Patches (global-object fallback, function-bind polyfill and generator probe replaced by\n"
-        "   equivalent static syntax) are documented in tunnelome_gui\\static\\vendor\\CSP_PATCHES.md.\n"
-        "   Rendering/numeric behaviour is unchanged.\n"
-        "   See: tunnelome_gui\\static\\vendor\\plotly\\LICENSE\n"
-    )
-    (stage / "THIRD_PARTY_NOTICES.txt").write_text(notices, encoding="utf-8")
+    shutil.copy2(REPO_ROOT / "THIRD_PARTY_NOTICES.txt", stage / "THIRD_PARTY_NOTICES.txt")
 
 
 def build_installer(

@@ -21,10 +21,11 @@ desktop_launcher = importlib.util.module_from_spec(_SPEC)
 sys.modules[_SPEC.name] = desktop_launcher
 _SPEC.loader.exec_module(desktop_launcher)
 
+from tests._state_isolation import IsolatedStateTestCase  # noqa: E402
 from tunnelome_gui.server import create_server  # noqa: E402
 
 
-class RealServerIntegration12CINTTests(unittest.TestCase):
+class RealServerIntegration12CINTTests(IsolatedStateTestCase):
     def test_real_create_server_post_delegation_security_and_shutdown(self) -> None:
         srv = create_server(host="127.0.0.1", port=0, repo_root=ROOT)
         port = srv.server_address[1]
@@ -81,7 +82,7 @@ class RealServerIntegration12CINTTests(unittest.TestCase):
 
             # 4. Invalid shutdown token MUST return 403 and NOT stop server
             conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-            conn.request("POST", "/__desktop_shutdown?token=wrong", headers={"Host": f"127.0.0.1:{port}"})
+            conn.request("POST", "/__desktop_shutdown", headers={"Host": f"127.0.0.1:{port}", "X-Tunnelome-Stop-Token": "wrong"})
             resp = conn.getresponse()
             resp.read()
             self.assertEqual(resp.status, 403)
@@ -90,7 +91,7 @@ class RealServerIntegration12CINTTests(unittest.TestCase):
 
             # 5. Valid shutdown token stops real server cleanly
             conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-            conn.request("POST", f"/__desktop_shutdown?token={token}", headers={"Host": f"127.0.0.1:{port}"})
+            conn.request("POST", "/__desktop_shutdown", headers={"Host": f"127.0.0.1:{port}", "X-Tunnelome-Stop-Token": token})
             resp = conn.getresponse()
             resp.read()
             self.assertEqual(resp.status, 200)
