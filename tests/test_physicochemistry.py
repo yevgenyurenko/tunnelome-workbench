@@ -9,6 +9,7 @@ import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 from decimal import Decimal
+from unittest.mock import patch
 from pathlib import Path
 
 from tunnelome_core.physicochemistry import (
@@ -660,8 +661,32 @@ class BundleAndExportTests(unittest.TestCase):
             verify_source_bundle(bundle)
 
     def test_bundle_case_folded_inventory_collision_is_rejected(self):
-        bundle = self.make_bundle()
+        # The inventory rule is exercised on every filesystem: a listing that
+        # returns two spellings of one name must be rejected.
+        bundle = self.make_bundle().resolve()
+        listing = [bundle / "source_dataset.json", bundle / "SOURCE_DATASET.JSON"]
         (bundle / "SOURCE_DATASET.JSON").write_bytes((bundle / "source_dataset.json").read_bytes())
+        with patch.object(Path, "rglob", return_value=listing), \
+                self.assertRaisesRegex(PhysicochemistryError, "case-folded bundle path collision"):
+            verify_source_bundle(bundle)
+
+    def test_bundle_case_variant_index_entry_is_rejected(self):
+        bundle = self.make_bundle()
+        index_path = bundle / "source_bundle.json"
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+        duplicate = dict(next(item for item in index["files"] if item["path"] == "source_dataset.json"))
+        duplicate["path"] = "SOURCE_DATASET.JSON"
+        index["files"] = sorted([*index["files"], duplicate], key=lambda item: item["path"])
+        index_path.write_text(json.dumps(index), encoding="utf-8")
+        with self.assertRaisesRegex(PhysicochemistryError, "case-folded bundle index collision"):
+            verify_source_bundle(bundle)
+
+    def test_bundle_case_folded_collision_on_case_sensitive_filesystem(self):
+        bundle = self.make_bundle()
+        variant = bundle / "SOURCE_DATASET.JSON"
+        if variant.exists():
+            self.skipTest("case-insensitive filesystem cannot hold both spellings")
+        variant.write_bytes((bundle / "source_dataset.json").read_bytes())
         with self.assertRaisesRegex(PhysicochemistryError, "case-folded bundle path collision"):
             verify_source_bundle(bundle)
 

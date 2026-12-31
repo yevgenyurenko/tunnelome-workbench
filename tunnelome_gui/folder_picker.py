@@ -121,6 +121,10 @@ def _pick_windows(title: str, initial: str) -> str | None:
         user32 = ctypes.WinDLL("user32")
         user32.FindWindowW.restype = wintypes.HWND
         user32.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
+        user32.ShowWindow.restype = wintypes.BOOL
+        user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+        user32.SetForegroundWindow.restype = wintypes.BOOL
+        user32.SetForegroundWindow.argtypes = [wintypes.HWND]
         deadline = time.monotonic() + 4.0
         while time.monotonic() < deadline:
             handle = user32.FindWindowW("#32770", window_title)
@@ -138,6 +142,9 @@ def _pick_windows(title: str, initial: str) -> str | None:
         ctypes.POINTER(_GUID), ctypes.POINTER(ctypes.c_void_p),
     ]
     ole32.CoTaskMemFree.argtypes = [ctypes.c_void_p]
+    ole32.CoTaskMemFree.restype = None
+    ole32.CoUninitialize.argtypes = []
+    ole32.CoUninitialize.restype = None
     shell32.SHCreateItemFromParsingName.restype = ctypes.c_long
     shell32.SHCreateItemFromParsingName.argtypes = [
         wintypes.LPCWSTR, ctypes.c_void_p, ctypes.POINTER(_GUID),
@@ -200,11 +207,12 @@ def _pick_windows(title: str, initial: str) -> str | None:
                 [ctypes.c_uint, ctypes.POINTER(ctypes.c_wchar_p)],
                 SIGDN_FILESYSPATH, ctypes.byref(name),
             )
-            if failed(hr) or not name.value:
+            if failed(hr) or not name:
                 return None
-            selected = name.value
-            ole32.CoTaskMemFree(ctypes.cast(name, ctypes.c_void_p))
-            return selected
+            try:
+                return name.value or None
+            finally:
+                ole32.CoTaskMemFree(ctypes.cast(name, ctypes.c_void_p))
         finally:
             release(result_item.value)
     finally:

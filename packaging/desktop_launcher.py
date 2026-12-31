@@ -25,8 +25,10 @@ import argparse
 import ctypes
 import errno
 import hmac
+import http.client
 import json
 import os
+import re
 import secrets
 import shutil
 import signal
@@ -34,12 +36,11 @@ import subprocess
 import sys
 import threading
 import time
-import urllib.error
-import urllib.request
 import webbrowser
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 # Ensure application root is importable when launched directly via script path.
 _HERE = Path(__file__).resolve().parent
@@ -56,6 +57,10 @@ APP_NAME = "Tunnelome Workbench"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
 PORT_SCAN_RANGE = 25
+STOP_TOKEN_HEADER = "X-Tunnelome-Stop-Token"
+SHUTDOWN_PATH = "/__desktop_shutdown"
+_STOP_TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{1,256}")
+_MAX_LOCAL_RESPONSE_BYTES = 65536
 
 
 def state_dir() -> Path:
@@ -108,7 +113,8 @@ def _show_error_dialog(title: str, message: str) -> None:
     try:
         if os.name == "nt":
             # MB_OK | MB_ICONERROR | MB_SETFOREGROUND
-            ctypes.windll.user32.MessageBoxW(0, message, title, 0x00000010 | 0x00010000)
+            user32, _kernel32, _gdi32 = _load_win32()
+            user32.MessageBoxW(None, message, title, 0x00000010 | 0x00010000)
             return
         if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
             for cmd in (
@@ -213,10 +219,44 @@ def _read_instance_state() -> dict[str, Any] | None:
         return None
 
 
+def _local_request(
+    url: str,
+    method: str,
+    path: str,
+    *,
+    timeout: float,
+    headers: dict[str, str] | None = None,
+) -> tuple[int, bytes]:
+    """Send one request straight to a loopback Workbench server.
+
+    ``http.client`` opens the socket itself, so HTTP(S)_PROXY, ALL_PROXY and the
+    Windows system proxy are never consulted, and redirects are not followed.
+    Anything other than a plain loopback HTTP URL is refused before connecting.
+    """
+    parsed = urlsplit(url)
+    if (
+        parsed.scheme != "http"
+        or parsed.hostname not in {"127.0.0.1", "localhost"}
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.port is None
+    ):
+        raise ValueError("not a loopback Workbench URL")
+    connection = http.client.HTTPConnection("127.0.0.1", parsed.port, timeout=timeout)
+    try:
+        connection.request(
+            method, path, headers={"Host": f"{parsed.hostname}:{parsed.port}", **(headers or {})}
+        )
+        response = connection.getresponse()
+        return response.status, response.read(_MAX_LOCAL_RESPONSE_BYTES)
+    finally:
+        connection.close()
+
+
 def _is_healthy(url: str, timeout: float = 1.0) -> bool:
     try:
-        with urllib.request.urlopen(url.rstrip("/") + "/api/health", timeout=timeout) as resp:
-            return resp.status == 200
+        status, _body = _local_request(url, "GET", "/api/health", timeout=timeout)
+        return status == 200
     except Exception:
         return False
 
@@ -227,11 +267,12 @@ def _loopback_url_from_info(info: dict[str, Any] | None) -> str | None:
         return None
     url = str(info.get("url", ""))
     try:
-        from urllib.parse import urlsplit
         parsed = urlsplit(url)
         if (
             parsed.scheme != "http"
             or parsed.hostname not in {"127.0.0.1", "localhost"}
+            or parsed.username is not None
+            or parsed.password is not None
             or parsed.port != int(info.get("port", 0))
             or parsed.path not in {"", "/"}
         ):
@@ -244,10 +285,10 @@ def _loopback_url_from_info(info: dict[str, Any] | None) -> str | None:
 def _fetch_workbench_health(url: str, timeout: float = 1.0) -> dict[str, Any] | None:
     """Return the /api/health payload if a Tunnelome Workbench server answers, else None."""
     try:
-        with urllib.request.urlopen(url.rstrip("/") + "/api/health", timeout=timeout) as response:
-            payload = json.loads(response.read().decode("utf-8"))
+        status, body = _local_request(url, "GET", "/api/health", timeout=timeout)
+        payload = json.loads(body.decode("utf-8"))
         if (
-            response.status == 200
+            status == 200
             and payload.get("status") == "ok"
             and payload.get("service") == "tunnelome-workbench"
         ):
@@ -303,31 +344,42 @@ def stop_running_instance(timeout: float = 5.0) -> int:
         _log("Stop requested, but no running instance state file was found.")
         return 0
     pid = int(info.get("pid", 0))
-    url = str(info.get("url", ""))
+    url = _loopback_url_from_info(info) or ""
     token = str(info.get("stop_token", ""))
-    if url and token:
-        stop_url = url.rstrip("/") + f"/__desktop_shutdown?token={token}"
+    if not url:
+        _log("Instance state does not name a loopback Workbench URL; no request sent.")
+    elif not _STOP_TOKEN_RE.fullmatch(token):
+        _log(f"Instance state for PID {pid} has no usable stop token; no request sent.")
+    elif _fetch_workbench_health(url, timeout=1.0) is None:
+        _log(f"No Tunnelome Workbench answers at {url}; the stop token was not sent.")
+    else:
         try:
-            req = urllib.request.Request(stop_url, method="POST")
-            with urllib.request.urlopen(req, timeout=2.0) as resp:
-                if resp.status == 200:
-                    deadline = time.monotonic() + timeout
-                    while time.monotonic() < deadline and _is_healthy(url, timeout=0.4):
-                        time.sleep(0.15)
-                    if _is_healthy(url, timeout=0.4):
-                        _log(
-                            f"Shutdown timeout: server at {url} (PID {pid}) is still healthy "
-                            f"after {timeout:.1f}s; preserving instance state and refusing PID-only kill."
-                        )
-                        return 1
-                    instance_file().unlink(missing_ok=True)
-                    _log(f"Cleanly stopped running instance (PID {pid}).")
-                    return 0
-        except urllib.error.HTTPError as exc:
-            _log(f"Authenticated shutdown rejected (HTTP {exc.code}) for {url}; refusing PID-only termination.")
-            return 1
+            status, _body = _local_request(
+                url, "POST", SHUTDOWN_PATH, timeout=2.0,
+                headers={STOP_TOKEN_HEADER: token},
+            )
         except Exception as exc:
-            _log(f"Loopback stop endpoint unreachable for PID {pid}: {exc}")
+            _log(f"Loopback stop endpoint unreachable for PID {pid}: {type(exc).__name__}")
+        else:
+            if status != 200:
+                _log(
+                    f"Authenticated shutdown rejected (HTTP {status}) for {url}; refusing PID-only "
+                    "termination. A Workbench started by an earlier build does not accept the "
+                    "header token: close its window to stop it."
+                )
+                return 1
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline and _is_healthy(url, timeout=0.4):
+                time.sleep(0.15)
+            if _is_healthy(url, timeout=0.4):
+                _log(
+                    f"Shutdown timeout: server at {url} (PID {pid}) is still healthy "
+                    f"after {timeout:.1f}s; preserving instance state and refusing PID-only kill."
+                )
+                return 1
+            instance_file().unlink(missing_ok=True)
+            _log(f"Cleanly stopped running instance (PID {pid}).")
+            return 0
 
     # Stale or unreachable state file: never kill by PID alone.
     if url and _is_healthy(url, timeout=0.4):
@@ -347,20 +399,24 @@ def _attach_shutdown_route(server: Any, stop_token: str, request_stop: callable)
     checks remain intact.
     """
     base_cls = server.RequestHandlerClass
-    from urllib.parse import parse_qs, urlsplit
 
     class DesktopWorkbenchHandler(base_cls):  # type: ignore[valid-type,misc]
         def do_POST(self) -> None:  # noqa: N802 - stdlib handler API
             parsed = urlsplit(self.path)
-            if parsed.path == "/__desktop_shutdown":
+            if parsed.path == SHUTDOWN_PATH:
                 if hasattr(self, "_require_loopback_host"):
                     try:
                         self._require_loopback_host()
                     except DatasetError as exc:
                         self._json({"error": str(exc), "code": exc.code}, status=exc.status)
                         return
-                supplied = (parse_qs(parsed.query).get("token") or [""])[0]
-                if not supplied or not hmac.compare_digest(supplied, stop_token):
+                # The header is the only accepted carrier: a token in the URL would
+                # reach logs and proxies, and a web page cannot set this header
+                # cross-origin without a CORS preflight that is never granted.
+                supplied = self.headers.get(STOP_TOKEN_HEADER) or ""
+                if not supplied or not hmac.compare_digest(
+                    supplied.encode("utf-8"), stop_token.encode("utf-8")
+                ):
                     body = b'{"error":"invalid_shutdown_token"}\n'
                     self.send_response(403)
                     self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -386,7 +442,6 @@ def _attach_shutdown_route(server: Any, stop_token: str, request_stop: callable)
 
         def log_message(self, message: str, *args: Any) -> None:
             # Avoid printing to None stderr under pythonw.exe and redact shutdown tokens.
-            import re
             rendered = message % args
             rendered = re.sub(r"([?&]token=)[^&\s\"']+", r"\1[REDACTED]", rendered, flags=re.IGNORECASE)
             _log(f"[http] {self.address_string()} - {rendered}")
@@ -394,14 +449,60 @@ def _attach_shutdown_route(server: Any, stop_token: str, request_stop: callable)
     server.RequestHandlerClass = DesktopWorkbenchHandler
 
 
+CONTROL_WINDOW_CLASS = "TunnelomeWorkbenchControlWindow"
+
+
+def _load_win32() -> tuple[Any, Any, Any]:
+    """Return private user32/kernel32/gdi32 handles with declared prototypes.
+
+    Without ``argtypes``/``restype`` ctypes passes and returns C ``int``, which
+    truncates pointer-sized handles on 64-bit Windows. Private ``WinDLL``
+    instances keep these prototypes from leaking into ``ctypes.windll``.
+    """
+    from ctypes import wintypes
+
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
+
+    def declare(function: Any, restype: Any, *argtypes: Any) -> None:
+        function.restype = restype
+        function.argtypes = list(argtypes)
+
+    declare(kernel32.GetModuleHandleW, wintypes.HMODULE, wintypes.LPCWSTR)
+    declare(user32.MessageBoxW, ctypes.c_int,
+            wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.UINT)
+    # System resources are named by MAKEINTRESOURCE integers, hence LPVOID.
+    declare(user32.LoadCursorW, wintypes.HANDLE, wintypes.HINSTANCE, wintypes.LPVOID)
+    declare(user32.LoadImageW, wintypes.HANDLE,
+            wintypes.HINSTANCE, wintypes.LPCWSTR, wintypes.UINT,
+            ctypes.c_int, ctypes.c_int, wintypes.UINT)
+    declare(user32.DestroyIcon, wintypes.BOOL, wintypes.HICON)
+    declare(user32.GetSysColorBrush, wintypes.HBRUSH, ctypes.c_int)
+    declare(user32.CreateWindowExW, wintypes.HWND,
+            wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
+            ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+            wintypes.HWND, wintypes.HMENU, wintypes.HINSTANCE, wintypes.LPVOID)
+    declare(user32.DefWindowProcW, wintypes.LPARAM,
+            wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+    declare(user32.DestroyWindow, wintypes.BOOL, wintypes.HWND)
+    declare(user32.UnregisterClassW, wintypes.BOOL, wintypes.LPCWSTR, wintypes.HINSTANCE)
+    declare(user32.PostQuitMessage, None, ctypes.c_int)
+    declare(user32.GetMessageW, wintypes.BOOL,
+            ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT)
+    declare(user32.TranslateMessage, wintypes.BOOL, ctypes.POINTER(wintypes.MSG))
+    declare(user32.DispatchMessageW, wintypes.LPARAM, ctypes.POINTER(wintypes.MSG))
+    declare(gdi32.SetBkMode, ctypes.c_int, wintypes.HDC, ctypes.c_int)
+    return user32, kernel32, gdi32
+
+
 def _run_windows_control_window(url: str, port_changed: bool, stop_callback: callable) -> None:
     """Minimal native Win32 control window (zero console, zero external deps)."""
-    user32 = ctypes.windll.user32
-    kernel32 = ctypes.windll.kernel32
-    gdi32 = ctypes.windll.gdi32
+    user32, kernel32, gdi32 = _load_win32()
+    from ctypes import wintypes
 
     WNDPROC = ctypes.WINFUNCTYPE(
-        ctypes.c_ssize_t, ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t
+        wintypes.LPARAM, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM
     )
 
     WM_DESTROY = 0x0002
@@ -418,34 +519,21 @@ def _run_windows_control_window(url: str, port_changed: bool, stop_callback: cal
     ID_OPEN = 101
     ID_STOP = 102
 
-    hwnd_ref: dict[str, int] = {"hwnd": 0}
-    user32.DefWindowProcW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
-    user32.DefWindowProcW.restype = ctypes.c_ssize_t
-
     class WNDCLASSW(ctypes.Structure):
         _fields_ = [
             ("style", ctypes.c_uint),
             ("lpfnWndProc", WNDPROC),
             ("cbClsExtra", ctypes.c_int),
             ("cbWndExtra", ctypes.c_int),
-            ("hInstance", ctypes.c_void_p),
-            ("hIcon", ctypes.c_void_p),
-            ("hCursor", ctypes.c_void_p),
-            ("hbrBackground", ctypes.c_void_p),
+            ("hInstance", wintypes.HINSTANCE),
+            ("hIcon", wintypes.HICON),
+            ("hCursor", wintypes.HANDLE),
+            ("hbrBackground", wintypes.HBRUSH),
             ("lpszMenuName", ctypes.c_wchar_p),
             ("lpszClassName", ctypes.c_wchar_p),
         ]
 
-    class MSG(ctypes.Structure):
-        _fields_ = [
-            ("hwnd", ctypes.c_void_p),
-            ("message", ctypes.c_uint),
-            ("wParam", ctypes.c_size_t),
-            ("lParam", ctypes.c_ssize_t),
-            ("time", ctypes.c_uint),
-            ("pt_x", ctypes.c_long),
-            ("pt_y", ctypes.c_long),
-        ]
+    MSG = wintypes.MSG
 
     def wnd_proc(hwnd, msg, wparam, lparam):
         if msg == WM_COMMAND:
@@ -468,9 +556,12 @@ def _run_windows_control_window(url: str, port_changed: bool, stop_callback: cal
             return user32.GetSysColorBrush(15)
         return user32.DefWindowProcW(hwnd, msg, wparam, lparam)
 
+    user32.RegisterClassW.restype = wintypes.ATOM
+    user32.RegisterClassW.argtypes = [ctypes.POINTER(WNDCLASSW)]
+
     proc = WNDPROC(wnd_proc)
     hinst = kernel32.GetModuleHandleW(None)
-    class_name = "TunnelomeWorkbenchControlWindow"
+    class_name = CONTROL_WINDOW_CLASS
 
     wc = WNDCLASSW()
     wc.lpfnWndProc = proc
@@ -482,44 +573,45 @@ def _run_windows_control_window(url: str, port_changed: bool, stop_callback: cal
     if ico_path.is_file():
         wc.hIcon = user32.LoadImageW(None, str(ico_path), 1, 0, 0, 0x00000010 | 0x00000040)
 
-    user32.RegisterClassW(ctypes.byref(wc))
+    if not user32.RegisterClassW(ctypes.byref(wc)):
+        raise ctypes.WinError(ctypes.get_last_error())
 
-    style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_VISIBLE
-    hwnd = user32.CreateWindowExW(
-        0,
-        class_name,
-        "Tunnelome Workbench",
-        style,
-        200,
-        200,
-        430,
-        180,
-        None,
-        None,
-        hinst,
-        None,
-    )
-    hwnd_ref["hwnd"] = hwnd
+    try:
+        style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_VISIBLE
+        hwnd = user32.CreateWindowExW(
+            0, class_name, "Tunnelome Workbench", style,
+            200, 200, 430, 180, None, None, hinst, None,
+        )
+        if not hwnd:
+            raise ctypes.WinError(ctypes.get_last_error())
 
-    note = " (default port was busy)" if port_changed else ""
-    label = f"Local server running offline at:\n{url}{note}\nClose this window or click Stop && Exit to shut down cleanly."
-    user32.CreateWindowExW(
-        0, "STATIC", label, WS_CHILD | WS_VISIBLE,
-        18, 16, 382, 58, hwnd, None, hinst, None,
-    )
-    user32.CreateWindowExW(
-        0, "BUTTON", "Open in Browser", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-        18, 88, 180, 34, hwnd, ID_OPEN, hinst, None,
-    )
-    user32.CreateWindowExW(
-        0, "BUTTON", "Stop & Exit", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-        214, 88, 180, 34, hwnd, ID_STOP, hinst, None,
-    )
+        note = " (default port was busy)" if port_changed else ""
+        label = f"Local server running offline at:\n{url}{note}\nClose this window or click Stop && Exit to shut down cleanly."
+        children = (
+            ("STATIC", label, 0, 18, 16, 382, 58, None),
+            ("BUTTON", "Open in Browser", BS_PUSHBUTTON, 18, 88, 180, 34, ID_OPEN),
+            ("BUTTON", "Stop & Exit", BS_PUSHBUTTON, 214, 88, 180, 34, ID_STOP),
+        )
+        for kind, text, extra, x, y, width, height, control_id in children:
+            child = user32.CreateWindowExW(
+                0, kind, text, WS_CHILD | WS_VISIBLE | extra,
+                x, y, width, height, hwnd, control_id, hinst, None,
+            )
+            if not child:
+                error = ctypes.WinError(ctypes.get_last_error())
+                user32.DestroyWindow(hwnd)
+                raise error
 
-    msg = MSG()
-    while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
-        user32.TranslateMessage(ctypes.byref(msg))
-        user32.DispatchMessageW(ctypes.byref(msg))
+        msg = MSG()
+        # GetMessageW returns 0 for WM_QUIT and -1 on failure.
+        while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+            user32.TranslateMessage(ctypes.byref(msg))
+            user32.DispatchMessageW(ctypes.byref(msg))
+    finally:
+        # The class holds a pointer to ``proc``; unregister before it is freed.
+        user32.UnregisterClassW(class_name, hinst)
+        if wc.hIcon:
+            user32.DestroyIcon(wc.hIcon)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -643,7 +735,16 @@ def main(argv: list[str] | None = None) -> int:
         if os.name == "nt" and not no_window:
             server_thread = threading.Thread(target=server.serve_forever, daemon=True)
             server_thread.start()
-            _run_windows_control_window(url, port_changed, request_stop)
+            try:
+                _run_windows_control_window(url, port_changed, request_stop)
+            except OSError as exc:
+                _log(f"Control window could not be created: {exc}")
+                _show_error_dialog(
+                    f"{APP_NAME} — Startup Error",
+                    f"The Workbench control window could not be created.\n\nLog: {log_path()}",
+                )
+                request_stop()
+                return 1
             server_thread.join(timeout=3.0)
         else:
             server.serve_forever()

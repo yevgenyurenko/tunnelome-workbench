@@ -76,14 +76,14 @@ class DesktopLauncher12CPREPFTests(unittest.TestCase):
                 self.assertEqual(payload["route"], "/api/datasets/open")
 
             # 2. Invalid shutdown token MUST return 403 and NOT stop server
-            bad_req = urllib.request.Request(base + "/__desktop_shutdown?token=wrong", method="POST")
+            bad_req = urllib.request.Request(base + "/__desktop_shutdown", method="POST", headers={"X-Tunnelome-Stop-Token": "wrong"})
             with self.assertRaises(urllib.error.HTTPError) as ctx:
                 urllib.request.urlopen(bad_req, timeout=5)
             self.assertEqual(ctx.exception.code, 403)
             self.assertFalse(stopped.is_set())
 
             # 3. Valid shutdown token stops server cleanly
-            good_req = urllib.request.Request(base + "/__desktop_shutdown?token=secret-token-123", method="POST")
+            good_req = urllib.request.Request(base + "/__desktop_shutdown", method="POST", headers={"X-Tunnelome-Stop-Token": "secret-token-123"})
             with urllib.request.urlopen(good_req, timeout=5) as resp:
                 self.assertEqual(resp.status, 200)
             self.assertTrue(stopped.wait(timeout=5))
@@ -184,13 +184,21 @@ class DesktopLauncher12CPREPFTests(unittest.TestCase):
         t.start()
         try:
             with mock.patch.object(desktop_launcher, "_log", side_effect=captured.append):
-                bad_req = urllib.request.Request(f"http://127.0.0.1:{port}/__desktop_shutdown?token={wrong}", method="POST")
+                bad_req = urllib.request.Request(f"http://127.0.0.1:{port}/__desktop_shutdown", method="POST", headers={"X-Tunnelome-Stop-Token": wrong})
                 with self.assertRaises(urllib.error.HTTPError) as ctx:
                     urllib.request.urlopen(bad_req, timeout=5)
                 self.assertEqual(ctx.exception.code, 403)
                 ctx.exception.close()
 
-                ok_req = urllib.request.Request(f"http://127.0.0.1:{port}/__desktop_shutdown?token={secret}", method="POST")
+                # An older client still puts the token in the URL: refused, and redacted in logs.
+                legacy = urllib.request.Request(f"http://127.0.0.1:{port}/__desktop_shutdown?token={secret}", method="POST")
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(legacy, timeout=5)
+                self.assertEqual(ctx.exception.code, 403)
+                ctx.exception.close()
+                self.assertFalse(stopped.is_set())
+
+                ok_req = urllib.request.Request(f"http://127.0.0.1:{port}/__desktop_shutdown", method="POST", headers={"X-Tunnelome-Stop-Token": secret})
                 with urllib.request.urlopen(ok_req, timeout=5) as resp:
                     self.assertEqual(resp.status, 200)
                 self.assertTrue(stopped.wait(timeout=5))

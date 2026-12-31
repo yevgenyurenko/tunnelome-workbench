@@ -81,7 +81,7 @@ class RealServerIntegration12CINTTests(unittest.TestCase):
 
             # 4. Invalid shutdown token MUST return 403 and NOT stop server
             conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-            conn.request("POST", "/__desktop_shutdown?token=wrong", headers={"Host": f"127.0.0.1:{port}"})
+            conn.request("POST", "/__desktop_shutdown", headers={"Host": f"127.0.0.1:{port}", "X-Tunnelome-Stop-Token": "wrong"})
             resp = conn.getresponse()
             resp.read()
             self.assertEqual(resp.status, 403)
@@ -90,7 +90,7 @@ class RealServerIntegration12CINTTests(unittest.TestCase):
 
             # 5. Valid shutdown token stops real server cleanly
             conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-            conn.request("POST", f"/__desktop_shutdown?token={token}", headers={"Host": f"127.0.0.1:{port}"})
+            conn.request("POST", "/__desktop_shutdown", headers={"Host": f"127.0.0.1:{port}", "X-Tunnelome-Stop-Token": token})
             resp = conn.getresponse()
             resp.read()
             self.assertEqual(resp.status, 200)

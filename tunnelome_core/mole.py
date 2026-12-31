@@ -12,6 +12,7 @@ from .models import (
     TunnelProfile,
     UNSPECIFIED_FRAME_ID,
 )
+from .verified_io import open_text
 
 
 class MoleProfileError(ValueError):
@@ -114,7 +115,7 @@ def read_mole_profile(
     frame = FrameIdentity.structure_frame(
         DEFAULT_RAW_FRAME_NAME, resolved_identity, domain_id
     )
-    with profile_path.open("r", encoding="utf-8") as handle:
+    with open_text(profile_path) as handle:
         return parse_mole_profile(
             handle,
             profile_id=profile_path.stem,

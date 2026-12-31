@@ -19,6 +19,7 @@ from .physicochemistry_model import (
     validate_availability, validate_flag, validate_property_map, validate_provenance,
     validate_residue, validate_source_value, weighted_map,
 )
+from .verified_io import open_binary, open_text, pins_reads, read_bytes
 
 _EXTENSION_KEYS = {
     "extension_id", "extension_schema_version", "parser", "source_semantics",
@@ -193,7 +194,8 @@ def read_mole_xml(path: str | Path, tunnel_id: str, provenance: dict[str, Any], 
                   crosscheck_sources: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     source = Path(path)
     try:
-        root = ET.parse(source).getroot()
+        with open_binary(source) as handle:
+            root = ET.parse(handle).getroot()
     except (ET.ParseError, OSError) as exc:
         raise PhysicochemistryError(f"invalid MOLE XML {source.name}: {exc}") from exc
     if root.tag != "Tunnels":
@@ -262,6 +264,7 @@ def read_mole_json(path: str | Path, tunnel_id: str, provenance: dict[str, Any],
     _finish_extension(extension, record.get("Properties"), layers_node["LayerWeightedProperties"], layers, profile)
     return extension
 
+@pins_reads
 def materialize_collection(extension: dict[str, Any], kind: str, base: str | Path) -> dict[str, Any]:
     if kind not in {"layer_collection", "profile"}:
         raise ValueError(kind)
@@ -532,15 +535,16 @@ def compare_profile_to_pdb(profile: dict[str, Any], pdb_path: str | Path) -> dic
 
 
 def verify_gzip_pair(json_path: str | Path, gzip_path: str | Path) -> None:
-    with gzip.open(gzip_path, "rb") as handle:
+    with open_binary(gzip_path) as raw, gzip.GzipFile(fileobj=raw) as handle:
         decompressed = handle.read()
-    if decompressed != Path(json_path).read_bytes():
+    if decompressed != read_bytes(json_path):
         raise PhysicochemistryError("gzip payload is not byte-identical to pinned primary JSON")
 
 
 def verify_exception_xml(path: str | Path) -> None:
     try:
-        root = ET.parse(path).getroot()
+        with open_binary(path) as handle:
+            root = ET.parse(handle).getroot()
     except (ET.ParseError, OSError) as exc:
         raise PhysicochemistryError(f"invalid exception XML: {exc}") from exc
     if root.tag != "Tunnels" or root.attrib.get("Version") != MOLE_VERSION \
@@ -549,7 +553,7 @@ def verify_exception_xml(path: str | Path) -> None:
 
 
 def crosscheck_summary_csv(extension: dict[str, Any], csv_path: str | Path, tunnel_id: str) -> dict[str, Any]:
-    with Path(csv_path).open(newline="", encoding="utf-8-sig") as handle:
+    with open_text(csv_path, encoding="utf-8-sig", newline="") as handle:
         rows = list(csv.DictReader(handle))
     matches = [item for item in rows if item.get("Id", "").startswith(f"T{tunnel_id}C")]
     if len(matches) != 1:
@@ -568,7 +572,7 @@ def crosscheck_summary_csv(extension: dict[str, Any], csv_path: str | Path, tunn
 
 def crosscheck_layer_csv(extension: dict[str, Any], csv_path: str | Path) -> dict[str, Any]:
     layers = extension["layer_collection"]["layers"]
-    with Path(csv_path).open(newline="", encoding="utf-8-sig") as handle:
+    with open_text(csv_path, encoding="utf-8-sig", newline="") as handle:
         reader = csv.DictReader(handle)
         if reader.fieldnames and {"NumPositives", "NumNegatives"}.intersection(reader.fieldnames):
             raise PhysicochemistryError("reviewed layer CSV unexpectedly contains omitted count columns")

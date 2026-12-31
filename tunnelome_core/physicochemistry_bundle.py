@@ -14,6 +14,7 @@ from .physicochemistry_model import (
     require_keys, sha256_file, write_json,
 )
 from .physicochemistry_source import build_source_analysis
+from .verified_io import file_size, pins_reads, read_bytes
 
 _DATASET_NAME = "source_dataset.json"
 _ANALYSIS_NAME = "physicochemistry_source.json"
@@ -178,6 +179,7 @@ def create_source_bundle(source_dataset_path: str | Path, output_dir: str | Path
             "counts": analysis["counts"]}
 
 
+@pins_reads
 def verify_source_bundle(bundle_dir: str | Path) -> dict[str, Any]:
     bundle_path = Path(bundle_dir)
     if bundle_path.is_symlink():
@@ -235,7 +237,7 @@ def verify_source_bundle(bundle_dir: str | Path) -> dict[str, Any]:
         resolved = _relative_source(root, relative, "bundle index")
         if sha256_file(resolved) != entry["sha256"]:
             raise PhysicochemistryError(f"bundle file hash mismatch: {relative}")
-        if resolved.stat().st_size != entry["size_bytes"]:
+        if file_size(resolved) != entry["size_bytes"]:
             raise PhysicochemistryError(f"bundle file size mismatch: {relative}")
     if _DATASET_NAME not in entries or _ANALYSIS_NAME not in entries:
         raise PhysicochemistryError("source bundle must index dataset and analysis")
@@ -272,7 +274,7 @@ def verify_source_bundle(bundle_dir: str | Path) -> dict[str, Any]:
             raise PhysicochemistryError(f"pinned source hash mismatch at {pointer}")
     analysis = build_source_analysis(dataset_path, allow_content_addressed_reuse=True)
     analysis_path = root / _ANALYSIS_NAME
-    if canonical_json_bytes(analysis) != analysis_path.read_bytes():
+    if canonical_json_bytes(analysis) != read_bytes(analysis_path):
         raise PhysicochemistryError("bundled analysis is stale or inconsistent with validated sources")
     if verification != {"status": "pass", "counts": analysis["counts"]}:
         raise PhysicochemistryError("source bundle verification counts differ from validated analysis")

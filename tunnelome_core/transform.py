@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from .models import FrameIdentity, ProfilePoint, TunnelProfile
+from .verified_io import open_text
 
 DEFAULT_SOURCE_FRAME_NAME = "original"
 DEFAULT_TARGET_FRAME_NAME = "overprot_aligned"
@@ -218,7 +219,7 @@ def read_overprot_rotation_json(
     """Read an OverProt ``*-rotation.json`` with explicit frame identities."""
     json_path = Path(path)
     try:
-        with json_path.open("r", encoding="utf-8") as handle:
+        with open_text(json_path) as handle:
             payload = json.load(handle)
     except (OSError, json.JSONDecodeError) as exc:
         raise TransformError(

@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
+from .verified_io import file_size, read_text, sha256_path
 
 EXTENSION_ID = "tunnelome.mole_physicochemistry"
 EXTENSION_SCHEMA_VERSION = "1.0"
@@ -214,7 +215,7 @@ def _reject_constant(value: str) -> None:
 def load_json(path: str | Path, *, raw_numbers: bool = False) -> Any:
     source = Path(path)
     try:
-        text = source.read_text(encoding="utf-8-sig")
+        text = read_text(source, encoding="utf-8-sig")
     except (OSError, UnicodeError) as exc:
         raise PhysicochemistryError(f"cannot read JSON {source.name}: {exc}") from exc
     kwargs: dict[str, Any] = {"object_pairs_hook": _unique_object, "parse_constant": _reject_constant}
@@ -249,11 +250,7 @@ def canonical_json_bytes(value: Any) -> bytes:
 
 
 def sha256_file(path: str | Path) -> str:
-    digest = hashlib.sha256()
-    with Path(path).open("rb") as handle:
-        for block in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
+    return sha256_path(path)
 
 
 def atomic_write(path: str | Path, payload: bytes) -> None:
@@ -310,7 +307,7 @@ def resolve_source(reference: Any, base: str | Path, context: str) -> Path:
     actual = sha256_file(resolved)
     if actual != expected:
         raise PhysicochemistryError(f"{context}: SHA256 mismatch for {declared}: expected {expected}, got {actual}")
-    size = resolved.stat().st_size
+    size = file_size(resolved)
     if "size_bytes" in reference and reference["size_bytes"] != size:
         raise PhysicochemistryError(f"{context}: size mismatch for {declared}")
     return resolved

@@ -90,7 +90,8 @@ def _source(path: Path) -> dict[str, Any]:
 
     Hashes are memoised by (resolved path, mtime_ns, size) so shared dataset
     files (e.g. one aligned structure referenced by many tunnels) are not
-    re-hashed for every member; any file change invalidates the entry.
+    re-hashed for every member. The memo only spans one ``prepare_dataset`` run:
+    stat metadata cannot prove that a file is unchanged.
     """
     resolved = path.resolve()
     stat = resolved.stat()
@@ -955,6 +956,7 @@ def prepare_dataset(
     include_tunnels: list[str] | None = None,
 ) -> dict[str, Any]:
     """Prepare a schema 1.1 manifest + compatibility report (read-only)."""
+    _SOURCE_HASH_CACHE.clear()
     if association_policy not in {
         ASSOCIATION_POLICY_REQUIRE_VERIFIED,
         ASSOCIATION_POLICY_ALLOW_ATTESTED,

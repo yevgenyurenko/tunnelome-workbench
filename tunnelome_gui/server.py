@@ -217,6 +217,7 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
             }, status=500)
 
     def do_POST(self) -> None:  # noqa: N802 - stdlib handler API
+        self._body_consumed = False
         parsed = urlsplit(self.path)
         path = unquote(parsed.path)
         try:
@@ -249,10 +250,12 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
             result = self.loader.configure_genuine_root(body["path"])
             self._json({"status": "configured", **result, "catalog": self.loader.catalog()})
         except DatasetError as exc:
+            self._discard_unread_body()
             self._json({"error": str(exc), "code": exc.code}, status=exc.status)
         except (BrokenPipeError, ConnectionResetError):
             return
         except Exception as exc:
+            self._discard_unread_body()
             self._json(
                 {
                     "error": f"Unexpected local application error: {exc}.",
@@ -260,6 +263,23 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
                 },
                 status=500,
             )
+
+    def _discard_unread_body(self) -> None:
+        """Consume a rejected request's small body before answering.
+
+        Closing a socket with unread data resets the connection on Windows, so
+        the client can lose the error response.
+        """
+        if getattr(self, "_body_consumed", False):
+            return
+        self._body_consumed = True
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            if 0 < length <= 65536:
+                self.connection.settimeout(2.0)
+                self.rfile.read(length)
+        except (ValueError, OSError):
+            pass
 
     def _read_json_body(self) -> dict[str, Any]:
         """Read one small JSON object from the request body (fail closed)."""
@@ -277,6 +297,7 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
                 code="invalid_request",
             )
         raw = self.rfile.read(length)
+        self._body_consumed = True
         try:
             body = json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:

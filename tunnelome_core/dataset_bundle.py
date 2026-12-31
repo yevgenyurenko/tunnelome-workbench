@@ -30,6 +30,7 @@ import re
 import sys
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Iterator
+from .verified_io import file_size, pins_reads, read_bytes, read_text, sha256_path
 
 BUNDLE_SCHEMA_VERSION = "1.0"
 BUNDLE_INDEX_NAME = "bundle.json"
@@ -49,6 +50,11 @@ def _sha256_bytes(payload: bytes) -> str:
 
 
 def _sha256_file(path: Path) -> str:
+    return sha256_path(path)
+
+
+def _sha256_stream(path: Path) -> str:
+    """Hash ``path`` from disk now, ignoring any pinned bytes."""
     digest = hashlib.sha256()
     with path.open("rb") as handle:
         for block in iter(lambda: handle.read(1024 * 1024), b""):
@@ -122,12 +128,14 @@ def _actual_files(root: Path) -> dict[str, Path]:
 
 
 def bundle_generation(bundle_dir: str | Path) -> str:
-    """Return a cheap generation token for change-aware verification caching.
+    """Return the content generation of a bundle for verification reuse.
 
-    This is not an integrity verdict. Full SHA256 verification is still required
-    whenever the token changes. Change time catches ordinary same-size writes
-    even when callers restore mtime; concurrent mutation during verification is
-    rejected by comparing tokens before and after the full verification.
+    The token is a SHA256 over every file's relative path, size and full SHA256,
+    read from disk on each call. File times, inode identity and size alone are
+    not trusted: on NTFS ``st_ctime_ns`` is the creation time on the supported
+    Python versions, so a same-size rewrite with a restored mtime leaves all
+    stat metadata unchanged. An equal token means the bytes now on disk are the
+    bytes that were verified; it is not by itself an integrity verdict.
     """
     candidate = Path(bundle_dir).expanduser()
     if candidate.is_symlink():
@@ -139,11 +147,14 @@ def bundle_generation(bundle_dir: str | Path) -> str:
     actual = _actual_files(root)
     records = []
     for relative, path in [(BUNDLE_INDEX_NAME, index_path), *sorted(actual.items())]:
-        info = path.stat()
-        records.append([
-            relative, info.st_dev, info.st_ino, info.st_mode,
-            info.st_size, info.st_mtime_ns, info.st_ctime_ns,
-        ])
+        try:
+            digest = _sha256_stream(path)
+            size = path.stat().st_size
+        except OSError as exc:
+            raise DatasetBundleError(
+                f"dataset bundle file cannot be read: {relative}"
+            ) from exc
+        records.append([relative, size, digest])
     encoded = json.dumps(records, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
     return _sha256_bytes(encoded)
 
@@ -214,7 +225,7 @@ def _absolute_path_strings(
 
 def _read_manifest(manifest_path: Path) -> tuple[dict[str, Any], bytes]:
     try:
-        raw = manifest_path.read_bytes()
+        raw = read_bytes(manifest_path)
     except OSError as exc:
         raise DatasetBundleError(f"cannot read manifest: {exc}") from exc
     try:
@@ -551,6 +562,7 @@ def create_bundle(
     }
 
 
+@pins_reads
 def verify_bundle(bundle_dir: str | Path) -> dict[str, Any]:
     """Verify a dataset bundle index, every file hash and the bundled manifest.
 
@@ -568,7 +580,7 @@ def verify_bundle(bundle_dir: str | Path) -> dict[str, Any]:
             f"not a dataset bundle: missing {BUNDLE_INDEX_NAME} in {root}"
         )
     try:
-        meta = json.loads(index_path.read_text(encoding="utf-8"))
+        meta = json.loads(read_text(index_path))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise DatasetBundleError(f"cannot read {BUNDLE_INDEX_NAME}: {exc}") from exc
     if (
@@ -632,7 +644,7 @@ def verify_bundle(bundle_dir: str | Path) -> dict[str, Any]:
                 f"expected {digest}, got {actual}"
             )
         declared_size = entry.get("size_bytes")
-        actual_size = resolved.stat().st_size
+        actual_size = file_size(resolved)
         if declared_size is not None and declared_size != actual_size:
             raise DatasetBundleError(
                 f"dataset bundle file size mismatch for {relative_raw}"
