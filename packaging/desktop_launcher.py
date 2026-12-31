@@ -510,6 +510,22 @@ def _load_win32() -> tuple[Any, Any, Any]:
     return user32, kernel32, gdi32
 
 
+def _pump_messages(user32: Any, hwnd: Any, msg: Any) -> None:
+    """Dispatch messages until WM_QUIT; raise ``OSError`` if the API fails."""
+    while True:
+        result = user32.GetMessageW(ctypes.byref(msg), None, 0, 0)
+        if result == 0:  # WM_QUIT
+            return
+        if result == -1:
+            # Read the error before another API call can replace it. The window
+            # must go before its class can be unregistered.
+            error = ctypes.WinError(ctypes.get_last_error())
+            user32.DestroyWindow(hwnd)
+            raise error
+        user32.TranslateMessage(ctypes.byref(msg))
+        user32.DispatchMessageW(ctypes.byref(msg))
+
+
 def _run_windows_control_window(url: str, port_changed: bool, stop_callback: callable) -> None:
     """Minimal native Win32 control window (zero console, zero external deps)."""
     user32, kernel32, gdi32 = _load_win32()
@@ -617,10 +633,7 @@ def _run_windows_control_window(url: str, port_changed: bool, stop_callback: cal
                 raise error
 
         msg = MSG()
-        # GetMessageW returns 0 for WM_QUIT and -1 on failure.
-        while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
-            user32.TranslateMessage(ctypes.byref(msg))
-            user32.DispatchMessageW(ctypes.byref(msg))
+        _pump_messages(user32, hwnd, msg)
     finally:
         # The class holds a pointer to ``proc``; unregister before it is freed.
         user32.UnregisterClassW(class_name, hinst)
@@ -752,10 +765,10 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 _run_windows_control_window(url, port_changed, request_stop)
             except OSError as exc:
-                _log(f"Control window could not be created: {exc}")
+                _log(f"Control window failed: {exc}")
                 _show_error_dialog(
                     f"{APP_NAME} — Startup Error",
-                    f"The Workbench control window could not be created.\n\nLog: {log_path()}",
+                    f"The Workbench control window failed.\n\nLog: {log_path()}",
                 )
                 request_stop()
                 return 1
